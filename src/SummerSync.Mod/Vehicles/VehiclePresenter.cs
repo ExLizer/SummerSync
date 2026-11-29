@@ -1810,19 +1810,18 @@ namespace SummerSync.Unity.Vehicles
             private Vector3[] partAnchor;
 
             // The joints that hold its parts to it (a door's hinge and lock, a bumper's, the windscreen's), and how hard
-            // each held before this machine started following the vehicle. While it follows, none breaks: the vehicle
-            // is moved here by the mod, and what breaks off in a crash is the other game's to have (seen on 2026-10-15:
-            // the Satsuma driven by another machine shed its doors, fenders and bumpers here). Only how hard they hold
-            // is written, as the game itself does (a part's "BoltCheck" sets it from its bolts), never their anchors.
+            // the game last made each hold. While it follows, none breaks: the vehicle is moved here by the mod, and what
+            // breaks off in a crash is the other game's to have (seen on 2026-10-15: the Satsuma driven by another machine
+            // shed its doors, fenders and bumpers here). Only how hard they hold is written, as the game itself does (a
+            // part's "BoltCheck" sets it from its bolts), never their anchors. "held" is in the order of "holds".
             private readonly List<Joint> partJoints = new List<Joint>();
             private readonly List<World.PausedMachine> followPaused = new List<World.PausedMachine>();
             private readonly List<Rigidbody> followHeld = new List<Rigidbody>();
             private readonly List<Joint> held = new List<Joint>();
+            private readonly HeldJoints holds = new HeldJoints();
             private Rigidbody pushed;
             private float pushedUntil;
             private bool pushSaid;
-            private readonly List<float> heldForce = new List<float>();
-            private readonly List<float> heldTorque = new List<float>();
             private Cockpit cockpit;
             private float nextCockpitLook;
             private bool pedalsShown;
@@ -2723,47 +2722,60 @@ namespace SummerSync.Unity.Vehicles
 
                     if (pushing && joint.gameObject == pushed.gameObject)
                     {
-                        // The local player shoves this part: as hard as the game made it hold, no harder.
-                        int at = held.IndexOf(joint);
-                        if (at >= 0)
+                        if (!pushSaid)
                         {
-                            joint.breakForce = heldForce[at];
-                            joint.breakTorque = heldTorque[at];
-                            if (!pushSaid)
-                            {
-                                pushSaid = true;
-                                log.Info(LogCategory.Vehicle, "'" + Root.name + "': the local player shoves '" + pushed.name + "', which another machine's vehicle carries: its joints hold as the game made them (the first time it is written).");
-                            }
+                            pushSaid = true;
+                            log.Info(LogCategory.Vehicle, "'" + Root.name + "': the local player shoves '" + pushed.name + "', which another machine's vehicle carries: its latch gives as the game made it, its hinge holds (the first time it is written).");
                         }
 
-                        continue;
+                        // The local player shoves this part: its latch gives as hard as the game last made it hold, no harder
+                        // (a door held open is shut by pushing it until its latch gives). The hinge it hangs on holds: in a
+                        // game that follows the car, a shove that tore it off came off by itself here, and the game that runs
+                        // the car opens and shuts the door its own way when told (2026-11-28: a guest opened a bolted door
+                        // and its hinge was given the 1,100 N it went in with).
+                        int at = HeldJoints.GivesWhenShoved(HoldsToBody(joint)) ? holds.IndexOf(joint.GetInstanceID()) : -1;
+                        if (at >= 0)
+                        {
+                            joint.breakForce = holds.Force(at);
+                            joint.breakTorque = holds.Torque(at);
+                            continue;
+                        }
                     }
 
-                    if (joint.breakForce >= float.MaxValue && joint.breakTorque >= float.MaxValue)
+                    // What the game set since the last frame is how hard the game makes it hold now.
+                    float force = joint.breakForce;
+                    float torque = joint.breakTorque;
+                    if (!HeldJoints.IsGames(force) && !HeldJoints.IsGames(torque))
                     {
                         continue;
                     }
 
-                    if (!held.Contains(joint))
+                    int known = holds.Count;
+                    holds.Read(joint.GetInstanceID(), force, torque);
+                    if (holds.Count > known)
                     {
                         held.Add(joint);
-                        heldForce.Add(joint.breakForce);
-                        heldTorque.Add(joint.breakTorque);
                     }
 
-                    joint.breakForce = float.MaxValue;
-                    joint.breakTorque = float.MaxValue;
+                    joint.breakForce = HeldJoints.Held;
+                    joint.breakTorque = HeldJoints.Held;
                 }
             }
 
-            /// <summary>The local player shoves that part of the vehicle until then (the game's clock): its joints give as the game's.</summary>
+            // Whether the joint is the hinge that holds its part to the vehicle's body (a door's), not a latch.
+            private bool HoldsToBody(Joint joint)
+            {
+                return joint is HingeJoint && joint.connectedBody == Body;
+            }
+
+            /// <summary>The local player shoves that part of the vehicle until then (the game's clock): its latch gives as the game's.</summary>
             public void LetPush(Rigidbody part, float until)
             {
                 pushed = part;
                 pushedUntil = until;
             }
 
-            // Back to how hard they held: this machine runs the vehicle's physics again.
+            // Back to how hard the game last made them hold: this machine runs the vehicle's physics again.
             private void ReleaseParts()
             {
                 for (int i = 0; i < held.Count; i++)
@@ -2771,14 +2783,13 @@ namespace SummerSync.Unity.Vehicles
                     // Unity's null check is also true for a destroyed object.
                     if (held[i] != null)
                     {
-                        held[i].breakForce = heldForce[i];
-                        held[i].breakTorque = heldTorque[i];
+                        held[i].breakForce = holds.Force(i);
+                        held[i].breakTorque = holds.Torque(i);
                     }
                 }
 
                 held.Clear();
-                heldForce.Clear();
-                heldTorque.Clear();
+                holds.Clear();
             }
 
             public void StartFollowing()

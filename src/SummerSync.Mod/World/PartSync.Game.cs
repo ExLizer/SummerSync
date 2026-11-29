@@ -566,8 +566,10 @@ namespace SummerSync.Unity.World
             if (slot.TriggerOff)
             {
                 // Another part switches it on (the steering column's trigger the steering wheel's), or it sits on a
-                // part that is not on yet.
-                why = "its trigger '" + trigger.Place + "' is " + (assembly == null ? "not there" : "switched off");
+                // part that is not on yet. Or an install this game was handed left it off (CheckSent): then it is switched
+                // on, and tried again.
+                bool revived = assembly != null && assembly == slot.SentTo && ReviveTrigger(slot, assembly);
+                why = "its trigger '" + trigger.Place + "' is " + (assembly == null ? "not there" : "switched off") + (revived ? " (switched on again)" : string.Empty);
                 return false;
             }
 
@@ -588,6 +590,7 @@ namespace SummerSync.Unity.World
 
                 Undetach(slot, part.transform);
                 Unjoin(slot, part, "before it goes in");
+                Still(slot, part);
             }
 
             // The copy on the car that the game switches on instead (family A) comes off by its own removal.
@@ -599,11 +602,36 @@ namespace SummerSync.Unity.World
             }
 
             slot.Released = part;
+            slot.SentTo = assembly;
+            slot.SentAt = frameTime;
             why = null;
             return true;
         }
 
         private const string TriggerPart = "Part";
+
+        // The part this game is putting into a slot or has just put in: the one its trigger was given ("Part": by the hand,
+        // or by the part's own "Install" when the game puts it in by itself, which marks the slot installed before the trigger
+        // has hung the part on the car), else the one in the slot now. Null if neither is one of the slot's parts.
+        private GameObject PartGoingIn(Slot slot)
+        {
+            PartTrigger[] triggers = slot.Entry.Triggers;
+            for (int t = 0; t < triggers.Length; t++)
+            {
+                Transform at = Resolve(triggers[t].Place, slot.Corner);
+                PlayMakerFSM assembly = at == null ? null : DoorSync.FindMachine(at, AssemblyMachine);
+                FsmGameObject given = assembly == null ? null : assembly.FsmVariables.FindFsmGameObject(TriggerPart);
+
+                // Unity's null check is also true for a destroyed object.
+                if (given != null && given.Value != null && given.Value.name == triggers[t].Part)
+                {
+                    return given.Value;
+                }
+            }
+
+            Transform inSlot = RemovalObject(slot);
+            return inSlot != null && IsSlotPart(triggers, inSlot.name) ? inSlot.gameObject : null;
+        }
 
         // The part to put in: the one named by number, else the one the game's record names (a whole part is always
         // the same object), else the loose one of that name nearest the trigger.
@@ -745,6 +773,87 @@ namespace SummerSync.Unity.World
             }
 
             log.Info(Category, "Car: '" + slot.Entry.Name + "' still had " + joints.Length + " joint(s) of when it was on the car (" + joints[0].GetType().Name + "…): taken off it " + when + ".");
+        }
+
+        // A part handed to its trigger goes in at rest, as from a player's hand. The trigger joins a part on a hinge to the
+        // world where it is ("Set joint 2"), and only a tenth of a second later to the car: a part still moving tears that
+        // first joint (1,100 N) at once, and the install takes it straight off again (2026-11-28: the host took over a door
+        // that a guest's hand had let go of at 0.76 m/s, and the install broke its hinge in 60 ms).
+        private void Still(Slot slot, GameObject part)
+        {
+            Rigidbody body = part.GetComponent<Rigidbody>();
+            if (body == null || body.isKinematic)
+            {
+                return;
+            }
+
+            float speed = body.velocity.magnitude;
+            float spin = body.angularVelocity.magnitude;
+            body.velocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+            if (speed > 0.05f || spin > 0.5f)
+            {
+                log.Info(
+                    Category,
+                    "Car: '" + slot.Entry.Name + "' was handed to its trigger moving (" + speed.ToString("0.##", CultureInfo.InvariantCulture) + " m/s, "
+                    + spin.ToString("0.#", CultureInfo.InvariantCulture) + " rad/s): stopped, to go in at rest.");
+            }
+        }
+
+        // An install this game was handed, a moment after it was sent to the trigger: if the part did not stay in and the
+        // trigger is switched off, the install left it off for good, and it is switched on again (ReviveTrigger). Once the
+        // part is seen in, the trigger is off as the game leaves it.
+        private void CheckSent(Slot slot, double now)
+        {
+            if (slot.SentTo == null)
+            {
+                return;
+            }
+
+            if (GameInstalled(slot))
+            {
+                slot.SentTo = null;
+                return;
+            }
+
+            if (now < slot.SentAt + SentLookSeconds)
+            {
+                return;
+            }
+
+            ReviveTrigger(slot, slot.SentTo);
+            slot.SentTo = null;
+        }
+
+        // A trigger switched off for good by an install of its part: the part's hinge broke as it went in, before the
+        // trigger's last state; that state switches the part's removal on, which (no hinge) takes the part straight off and
+        // switches the trigger on, and then switches the trigger off (level file: "trigger_door_left :: Assembly", "End",
+        // the removal first and the trigger after; seen with the bridge on 2026-11-28 with a hinge made to break as it went
+        // in, and in a report with both games' logs). The trigger's machine then has no state at all. Only another removal
+        // of the part switches it on again: the part can never go in, the session's or a player's. It is switched on as
+        // the removal does. Returns whether it was.
+        private bool ReviveTrigger(Slot slot, PlayMakerFSM assembly)
+        {
+            // Only a part the trigger joins to the car (family B2: doors, bonnet, boot lid, bumpers, fenders, seats…) has a
+            // joint to break as it goes in; and a wheel's "installed" is a look that waits a second between tries.
+            // Unity's null check is also true for a destroyed object.
+            if (slot.Entry.Family != PartFamily.Jointed || assembly == null || assembly.gameObject.activeSelf || GameInstalled(slot))
+            {
+                return false;
+            }
+
+            Transform above = assembly.transform.parent;
+            if (above != null && !above.gameObject.activeInHierarchy)
+            {
+                return false;
+            }
+
+            assembly.gameObject.SetActive(true);
+            log.Info(
+                Category,
+                "Car: the trigger of '" + slot.Entry.Name + "' was left switched off by the install handed to it, and the part is not in (its hinge broke as it went in, and its"
+                + " removal took it straight off): switched on again, as the part's removal does.");
+            return true;
         }
 
         // A removal told to detach keeps "Detach" true once the part is off, and the game does not put it back: the
@@ -1036,6 +1145,10 @@ namespace SummerSync.Unity.World
             /// <summary>Its part's trigger was switched off at the last try (it waits for another part), and until when that is waited for.</summary>
             public bool TriggerOff;
             public double WaitUntil;
+
+            /// <summary>The trigger this game last handed the part to install, and when, until the part is seen in.</summary>
+            public PlayMakerFSM SentTo;
+            public double SentAt;
 
             /// <summary>Whether the log already says it waits for its trigger, this time.</summary>
             public bool WaitSaid;

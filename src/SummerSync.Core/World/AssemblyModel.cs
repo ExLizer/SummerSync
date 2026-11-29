@@ -125,7 +125,20 @@ namespace SummerSync.Core.World
         /// <summary>Whether the entry's bolts can turn now: it is installed, or its bolts turn while it is loose.</summary>
         public bool BoltsActive(int entry)
         {
-            return installed[entry] || (catalog.Flags(entry) & AssemblyEntryFlags.BoltsWhileLoose) != 0;
+            return BoltsTurn(catalog.Flags(entry), installed[entry]);
+        }
+
+        /// <summary>
+        /// Whether bolts of an entry with those flags can turn with its part installed or not: only on the car, unless they
+        /// turn while it is loose (the block's mounts). A game side reads its own game with it too: the stages its list
+        /// shows of a part that is off there are not its player's doing, and are not told. A part that comes off sets its
+        /// list back to nothing and switches its bolts off (dump of 2026-10-14, "Remove part"); told, from a game where the
+        /// part came off by itself and the car is not run, that list unscrewed the part in the game that runs it, and the
+        /// part fell off there (2026-11-28).
+        /// </summary>
+        public static bool BoltsTurn(AssemblyEntryFlags flags, bool installed)
+        {
+            return installed || (flags & AssemblyEntryFlags.BoltsWhileLoose) != 0;
         }
 
         /// <summary>For a game side that reads its own game (or a test): whether a part is in the slot, and how.</summary>

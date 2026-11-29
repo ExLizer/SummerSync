@@ -13,15 +13,18 @@ namespace SummerSync.Unity.World
 {
     /// <summary>
     /// What is a guest's own in the host's world, kept by the host with its save (Fase 8, docs/DECISIONS.md): its needs,
-    /// what it carries of its own (cigarettes) and where it stands. A guest says it every few seconds; the host
-    /// writes everyone's last word to "guests.txt" in the mod's folder of the world it plays (<see cref="SaveWorlds"/>)
-    /// when its game saves (the bills' "Save game", which every SAVEGAME reaches), and reads it when a session starts. A guest that comes into a copy of the host's world
-    /// starts as the save's player (the host's), and takes up what the host's save has of it. The keys are everyone's
-    /// (data/jobs/keys.json, <see cref="JobSync"/>): a guest's saved ones are not taken up.
+    /// how drunk it is and its hangover, what it carries of its own (cigarettes) and where it stands (<see cref="GuestNeeds"/>).
+    /// A guest says it every few seconds; the host writes everyone's last word to "guests.txt" in the mod's folder of the
+    /// world it plays (<see cref="SaveWorlds"/>) when its game saves (the bills' "Save game", which every SAVEGAME reaches),
+    /// and reads it as soon as it hosts, in the main menu too: a guest can go into the world before the host does, and the
+    /// host answers only once it has read it. A guest that comes into a copy of the host's world starts as the save's player
+    /// (the host's), and takes up what the host's save has of it; one the save has nothing of starts as a new game's player.
+    /// The keys are everyone's (data/jobs/keys.json, <see cref="JobSync"/>): a guest's saved ones are not taken up.
     ///
-    /// What is assumed about the game (dump of 2026-10-15): the player's needs are global floats ("PlayerHunger",
-    /// "PlayerThirst", "PlayerFatigue", "PlayerUrine", "PlayerStress", "PlayerDirtiness", "PlayerDrunk", "PlayerBurns",
-    /// "PlayerAllergy"), its cigarettes a global number too ("PlayerCigarettes").
+    /// What is assumed about the game (dump of 2026-10-15, docs/GAME_NOTES.md "Las necesidades de cada jugador"): the
+    /// player's needs, rates and weight are global floats and its cigarettes a global int; how drunk it is is the global
+    /// "PlayerDrunkAdjusted" (the global "PlayerDrunk" is worked out from it every frame); the hangover is two variables of
+    /// "FPSCamera :: Hangover", whose "State 3" is where the game decides, after loading, whether the player shakes.
     /// </summary>
     internal sealed class GuestSync
     {
@@ -33,11 +36,16 @@ namespace SummerSync.Unity.World
         private const double ReportSeconds = 10.0;
         private const LogCategory Category = LogCategory.Player;
 
-        private static readonly string[] Own =
-        {
-            "PlayerHunger", "PlayerThirst", "PlayerFatigue", "PlayerUrine", "PlayerStress", "PlayerDirtiness", "PlayerDrunk", "PlayerBurns",
-            "PlayerAllergy", "PlayerCigarettes",
-        };
+        private const string CameraPath = "Pivot/AnimPivot/Camera/FPSCamera/FPSCamera";
+        private const string HangoverMachine = "Hangover";
+        private const string HangoverStrength = "HangoverStrenght";
+        private const string HangoverLeft = "TimeLeft";
+        private const string HangoverIdle = "State 1";
+        private const string HangoverStart = "Calculate strenght";
+        private const string HangoverEvent = "SUMMERSYNC HANGOVER";
+
+        // Above this much left the game shakes the player after loading ("Hangover :: State 3").
+        private const float HangoverShakes = 10f;
 
         private static readonly HashSet<int> Hooked = new HashSet<int>();
         private static GuestSync active;
@@ -55,8 +63,8 @@ namespace SummerSync.Unity.World
         // The needs the game sets a player who comes back from a death to (Systems/Death, "Mute audio"), with urine and
         // dirtiness at nothing as at the start. The place is home (DeathSync.PutAtHome).
         private const string DiedValue = "Died";
-        private static readonly string[] ComeBackNeeds = { "PlayerFatigue", "PlayerHunger", "PlayerThirst", "PlayerStress", "PlayerDrunk", "PlayerUrine", "PlayerDirtiness" };
-        private static readonly float[] ComeBackValues = { 10f, 12f, 8f, 0f, 0f, 0f, 0f };
+        private static readonly string[] ComeBackNeeds = { "PlayerFatigue", "PlayerHunger", "PlayerThirst", "PlayerStress", "PlayerDrunk", "PlayerDrunkAdjusted", "PlayerUrine", "PlayerDirtiness" };
+        private static readonly float[] ComeBackValues = { 10f, 12f, 8f, 0f, 0f, 0f, 0f, 0f };
 
         private readonly Logger log;
         private readonly NetworkManager manager;
@@ -72,15 +80,24 @@ namespace SummerSync.Unity.World
         private GuestRecord wanted;
         private bool restoreHeard;
 
+        // The host: the session whose replication has the book read, and from where.
+        private GuestReplication bookFor;
+        private string bookFrom;
+
         public GuestSync(Logger log, NetworkManager manager)
         {
             this.log = log;
             this.manager = manager;
         }
 
-        /// <summary>Once per frame. <paramref name="localPlayer"/> is the player's root object, or null without a world.</summary>
+        /// <summary>Once per frame, in the menu too. <paramref name="localPlayer"/> is the player's root object, or null without a world.</summary>
         public void LateUpdate(double now, Transform localPlayer)
         {
+            if (manager.Mode == NetworkMode.Host)
+            {
+                KeepBook(manager.Guests, localPlayer != null);
+            }
+
             GuestReplication guests = localPlayer == null ? null : manager.Guests;
             if (guests != current)
             {
@@ -117,7 +134,6 @@ namespace SummerSync.Unity.World
                 started = true;
                 if (host)
                 {
-                    LoadBook();
                     HookSave();
                 }
             }
@@ -159,7 +175,7 @@ namespace SummerSync.Unity.World
         /// <summary>
         /// The local player died. A guest in the host's world tells the host at once: to come back at home
         /// (<paramref name="comingBack"/>), or, with permanent death, that what the host keeps of it is over; it then
-        /// starts as a new player, as the save's.
+        /// starts as a new player.
         /// </summary>
         public static void LocalPlayerDied(bool comingBack)
         {
@@ -189,20 +205,30 @@ namespace SummerSync.Unity.World
         {
             var record = new GuestRecord { Key = KeyOfThisPlayer(), Name = LocalName() };
             FsmVariables globals = FsmVariables.GlobalVariables;
-            for (int i = 0; i < Own.Length; i++)
+            for (int i = 0; i < GuestNeeds.Globals.Length; i++)
             {
-                FsmFloat number = globals.FindFsmFloat(Own[i]);
+                string name = GuestNeeds.Globals[i];
+                FsmFloat number = globals.FindFsmFloat(name);
                 if (number != null)
                 {
-                    record.Values[Own[i]] = number.Value;
+                    record.Values[name] = number.Value;
                     continue;
                 }
 
-                FsmInt whole = globals.FindFsmInt(Own[i]);
+                FsmInt whole = globals.FindFsmInt(name);
                 if (whole != null)
                 {
-                    record.Values[Own[i]] = whole.Value;
+                    record.Values[name] = whole.Value;
                 }
+            }
+
+            PlayMakerFSM hangover = Hangover();
+            FsmFloat strength = hangover == null ? null : hangover.FsmVariables.FindFsmFloat(HangoverStrength);
+            FsmFloat left = hangover == null ? null : hangover.FsmVariables.FindFsmFloat(HangoverLeft);
+            if (strength != null && left != null)
+            {
+                record.Values[GuestNeeds.HangoverStrength] = strength.Value;
+                record.Values[GuestNeeds.HangoverLeft] = left.Value;
             }
 
             // What it is wanted for is its own too (WantedSync).
@@ -236,7 +262,8 @@ namespace SummerSync.Unity.World
             float died;
             if (record != null && record.Values.TryGetValue(DiedValue, out died) && died >= 2f)
             {
-                log.Info(Category, "Guests: this player died for good last time; it starts as a new player, the save's.");
+                int reset = SetOwn(GuestNeeds.NewPlayer());
+                log.Info(Category, "Guests: this player died for good last time; it starts as a new game's player (" + reset + " value(s)), where the save's player is.");
                 comesBack = false;
                 WantedSync.ApplyGuest(null, log);
                 return;
@@ -246,7 +273,9 @@ namespace SummerSync.Unity.World
             comesBack = false;
             if (record == null)
             {
-                log.Info(Category, "Guests: the host's save has nothing of this player yet; it starts as the save's player.");
+                // Its first time in this world: not the host's needs and drink, which the save's player has.
+                int reset = SetOwn(GuestNeeds.NewPlayer());
+                log.Info(Category, "Guests: the host's save has nothing of this player yet; it starts as a new game's player (" + reset + " value(s)), where the save's player is.");
                 WantedSync.ApplyGuest(null, log);
                 if (backFromDeath)
                 {
@@ -287,31 +316,8 @@ namespace SummerSync.Unity.World
 
         private void ApplyRecord(GuestRecord record)
         {
+            int set = SetOwn(GuestNeeds.TakenUp(record.Values));
             FsmVariables globals = FsmVariables.GlobalVariables;
-            int set = 0;
-            foreach (KeyValuePair<string, float> value in record.Values)
-            {
-                if (Array.IndexOf(Own, value.Key) < 0)
-                {
-                    continue;
-                }
-
-                FsmFloat number = globals.FindFsmFloat(value.Key);
-                if (number != null)
-                {
-                    number.Value = value.Value;
-                    set++;
-                    continue;
-                }
-
-                FsmInt whole = globals.FindFsmInt(value.Key);
-                if (whole != null)
-                {
-                    whole.Value = Mathf.RoundToInt(value.Value);
-                    set++;
-                }
-            }
-
             bool moved = false;
             FsmString vehicle = globals.FindFsmString(VehicleGlobal);
             if (record.HasPlace && player != null && (vehicle == null || string.IsNullOrEmpty(vehicle.Value)))
@@ -336,8 +342,91 @@ namespace SummerSync.Unity.World
 
             log.Info(
                 Category,
-                "Guests: this player takes up what the host's save has of it: " + set + " value(s) (needs, cigarettes)"
+                "Guests: this player takes up what the host's save has of it: " + set + " value(s) (needs, drink, hangover, cigarettes)"
                 + (moved ? ", at (" + record.X.ToString("0.0") + ", " + record.Y.ToString("0.0") + ", " + record.Z.ToString("0.0") + ")" : string.Empty) + ".");
+        }
+
+        // The player's own values into the game: the globals, the drink the game shows worked out the game's way, and the
+        // hangover. How many were set.
+        private int SetOwn(Dictionary<string, float> values)
+        {
+            FsmVariables globals = FsmVariables.GlobalVariables;
+            int set = 0;
+            for (int i = 0; i < GuestNeeds.Globals.Length; i++)
+            {
+                string name = GuestNeeds.Globals[i];
+                float value;
+                if (!values.TryGetValue(name, out value))
+                {
+                    continue;
+                }
+
+                FsmFloat number = globals.FindFsmFloat(name);
+                if (number != null)
+                {
+                    number.Value = value;
+                    set++;
+                    continue;
+                }
+
+                FsmInt whole = globals.FindFsmInt(name);
+                if (whole != null)
+                {
+                    whole.Value = Mathf.RoundToInt(value);
+                    set++;
+                }
+            }
+
+            // "Drunk Mode" works it out again every frame; set here, it is right from this frame on.
+            FsmFloat shown = globals.FindFsmFloat(GuestNeeds.DerivedDrunk);
+            if (shown != null)
+            {
+                shown.Value = GuestNeeds.DrunkShown(values);
+            }
+
+            float strength;
+            float left;
+            if (values.TryGetValue(GuestNeeds.HangoverStrength, out strength) && values.TryGetValue(GuestNeeds.HangoverLeft, out left) && SetHangover(strength, left))
+            {
+                set += 2;
+            }
+
+            return set;
+        }
+
+        // The hangover as the game would have loaded it: its two numbers, and the shaking started (or its strength worked out
+        // again) where the game's way after loading would have it shake. A shaking that has nothing left stops by itself.
+        private bool SetHangover(float strength, float left)
+        {
+            PlayMakerFSM machine = Hangover();
+            FsmFloat strengthVar = machine == null ? null : machine.FsmVariables.FindFsmFloat(HangoverStrength);
+            FsmFloat leftVar = machine == null ? null : machine.FsmVariables.FindFsmFloat(HangoverLeft);
+            if (strengthVar == null || leftVar == null)
+            {
+                return false;
+            }
+
+            strengthVar.Value = strength;
+            leftVar.Value = left;
+            string state = machine.ActiveStateName;
+            bool idle = state == HangoverIdle;
+            if (left > HangoverShakes || (!idle && left > 0f))
+            {
+                if (!DoorSync.HasGlobalTransition(machine, HangoverEvent))
+                {
+                    machine.AddGlobalTransition(HangoverEvent, HangoverStart);
+                }
+
+                machine.SendEvent(HangoverEvent);
+            }
+
+            return true;
+        }
+
+        private PlayMakerFSM Hangover()
+        {
+            Transform camera = player == null ? null : player.Find(CameraPath);
+            return camera == null ? null : DoorSync.FindMachine(camera, HangoverMachine);
         }
 
         private static string KeyOfThisPlayer()
@@ -377,26 +466,54 @@ namespace SummerSync.Unity.World
             }
         }
 
-        // The host: the guests its save has.
-        private void LoadBook()
+        // The host: its save's guests read once per session, as soon as it is known where they are: in the menu, the world
+        // it hosts (again if another is picked before going in); in the world, the one loaded. A world with nowhere to keep
+        // them has none, and the guests waiting are told so.
+        private void KeepBook(GuestReplication guests, bool inWorld)
         {
+            if (guests == null)
+            {
+                bookFor = null;
+                bookFrom = null;
+                return;
+            }
+
             string path = BookPath;
+            if (guests == bookFor && (path == bookFrom || inWorld))
+            {
+                return;
+            }
+
+            if (path == null && !inWorld)
+            {
+                return;
+            }
+
+            bookFor = guests;
+            bookFrom = path;
+            LoadBook(guests, path, inWorld);
+        }
+
+        private void LoadBook(GuestReplication guests, string path, bool inWorld)
+        {
+            string where = inWorld ? "this world's save" : "the save this game hosts";
             if (path == null || !File.Exists(path))
             {
-                current.LoadSaved(new GuestRecord[0]);
-                log.Info(Category, "Guests: this world's save has no guests yet.");
+                guests.LoadSaved(new GuestRecord[0]);
+                log.Info(Category, "Guests: " + where + " has no guests yet.");
                 return;
             }
 
             try
             {
                 List<GuestRecord> records = GuestBook.Read(File.ReadAllText(path));
-                current.LoadSaved(records);
-                log.Info(Category, "Guests: this world's save has " + records.Count + " guest(s).");
+                guests.LoadSaved(records);
+                log.Info(Category, "Guests: " + where + " has " + records.Count + " guest(s).");
             }
             catch (Exception exception)
             {
-                log.Warning(Category, "Guests: '" + path + "' could not be read; the guests start as the save's player. " + exception.Message);
+                guests.LoadSaved(new GuestRecord[0]);
+                log.Warning(Category, "Guests: '" + path + "' could not be read; the guests start as new players. " + exception.Message);
             }
         }
 

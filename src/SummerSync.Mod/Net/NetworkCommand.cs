@@ -43,7 +43,7 @@ namespace SummerSync.Unity.Net
 
         private const string OrderUsage = "ss order [<box>, <box>…|computer|now]   The mail orders: how they stand; with names of boxes ('fiberglass hood, fender flares'), test aid: this game posts that order as the post box does; 'computer' posts the computer's; 'now', on the host, has the order on its way at the post office in a moment";
 
-        private const string SatsumaUsage = "ss satsuma [build|<entry>]   The Satsuma's assembly: this game's car against the session's, and what is being done to it; an entry ('DatabaseBody/Door_Left') bolt by bolt. 'build' (test aid) puts it together here the game's way";
+        private const string SatsumaUsage = "ss satsuma [build|<entry>|loosen <entry>|tighten <entry>]   The Satsuma's assembly: this game's car against the session's, and what is being done to it; an entry ('DatabaseBody/Door_Left') bolt by bolt. 'build' (test aid) puts it together here the game's way; 'loosen' and 'tighten' (test aids) turn an entry's bolts with the wrench, a stage at a time";
 
         private const string ReportUsage = "ss report [<text>|status|snapshot|no|close]   The bug report (F6 unless changed in the mod's keys, REPORT A BUG in the Esc menu and the main menu, '/report' in the chat): opens its window, with that text if given; 'status', where reports go and the last one sent; 'snapshot', writes to the log the session as a report would carry it, sending nothing; 'no', leaves another player's report unanswered. Developers' build, test aids: 'url <address>|reset', 'send' (as the Send button), 'gzipstream', 'escape'";
 
@@ -86,7 +86,7 @@ namespace SummerSync.Unity.Net
                 case "asiento":
                     return what.Length > 0 && what != "off" && what != "up" && what != "belt";
                 case "satsuma":
-                    return what == "build" || what.StartsWith("loosen", System.StringComparison.Ordinal);
+                    return what == "build" || what.StartsWith("loosen", System.StringComparison.Ordinal) || what.StartsWith("tighten", System.StringComparison.Ordinal);
                 case "fighter":
                     return what == "punch";
                 case "bodies":

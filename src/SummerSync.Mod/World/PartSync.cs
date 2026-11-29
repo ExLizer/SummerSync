@@ -51,6 +51,10 @@ namespace SummerSync.Unity.World
         private const double TriggerWaitSeconds = 60.0;
         private const double HoldBackSeconds = 1.5;
 
+        // An install takes the game's trigger about 0.15 s (two waits of its own); after this long the part is in, or it
+        // came straight off again.
+        private const double SentLookSeconds = 0.6;
+
         // A part that stayed on this long since it was last put back starts counting its put-backs again.
         private const double PutBacksForgetSeconds = 30.0;
 
@@ -121,8 +125,10 @@ namespace SummerSync.Unity.World
         private double nextBoltLog;
         private Builder build;
 
-        // Test aid ("ss satsuma loosen <entry>"): an entry whose bolts are being loosened here, and when the next turn may go.
+        // Test aid ("ss satsuma loosen <entry>", "ss satsuma tighten <entry>"): an entry whose bolts are being loosened (or
+        // tightened) here, and when the next turn may go.
         private Slot loosening;
+        private bool tightening;
         private double nextLoosen;
         private int loosenTurns;
 
@@ -294,9 +300,12 @@ namespace SummerSync.Unity.World
         }
 
         // The shared number of the part the local player just put into that slot: one held a moment ago that is now on
-        // the car, by the name of one of the slot's parts. 0 if none.
+        // the car, by the name of one of the slot's parts; else the one the part going in had while it was loose (put in the
+        // game's own way, or let go of longer ago). 0 if none. Without it the others put in the nearest part of that name of
+        // theirs, which for a battery may be another battery, with another charge (2026-11-28).
         private ushort JustInstalled(Slot slot, double now)
         {
+            PartTrigger[] triggers = slot.Entry.Triggers;
             for (int i = 0; i < heldIds.Length; i++)
             {
                 GameObject thing = heldThings[i];
@@ -307,17 +316,27 @@ namespace SummerSync.Unity.World
                     continue;
                 }
 
-                PartTrigger[] triggers = slot.Entry.Triggers;
-                for (int t = 0; t < triggers.Length; t++)
+                if (IsSlotPart(triggers, thing.name))
                 {
-                    if (triggers[t].Part == thing.name)
-                    {
-                        return heldIds[i];
-                    }
+                    return heldIds[i];
                 }
             }
 
-            return 0;
+            GameObject goingIn = PartGoingIn(slot);
+            return goingIn == null ? (ushort)0 : objects.IdOf(goingIn);
+        }
+
+        private static bool IsSlotPart(PartTrigger[] triggers, string name)
+        {
+            for (int t = 0; t < triggers.Length; t++)
+            {
+                if (triggers[t].Part == name)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>The world was left, or the mod stops: nothing more is done to the game.</summary>
@@ -457,6 +476,7 @@ namespace SummerSync.Unity.World
             for (int i = 0; i < slots.Length; i++)
             {
                 Slot slot = slots[i];
+                CheckSent(slot, now);
                 WorkInstalled(slot, shown, now);
                 WorkWire(slot, shown, now);
                 WorkBolts(slot, shown, now);
@@ -759,7 +779,7 @@ namespace SummerSync.Unity.World
             log.Info(
                 Category,
                 "Car: '" + slot.Entry.Name + "' " + (game ? "installed" : "taken off") + " here" + (partRef != 0 ? " (part #" + partRef.ToString(CultureInfo.InvariantCulture) + ")" : string.Empty)
-                + ": the others are told.");
+                + ": the others are told" + (game && partRef == 0 ? ", without a shared number: each puts in its own nearest part of that name" : string.Empty) + ".");
             Changed(slot, game, true, now);
         }
 
@@ -1081,8 +1101,11 @@ namespace SummerSync.Unity.World
                 return;
             }
 
-            // The bolts of a part that is off do not turn, whatever its list says: they are the session's as they are.
-            if (slot.Steps && !shown.IsInstalled(slot.Index) && !GameInstalled(slot))
+            // The bolts of a part that is off here do not turn, whatever its list says: they are the session's as they are.
+            // Off here and on in the session is a part that came off by itself in a game that does not run the car (its
+            // removal set the list back to nothing), or one still on its way in: neither is something this player did, and
+            // telling that list unscrewed the part in the game that runs the car (2026-11-28).
+            if (slot.Steps && !AssemblyModel.BoltsTurn(catalog.Flags(slot.Index), GameInstalled(slot)))
             {
                 return;
             }
@@ -1187,17 +1210,21 @@ namespace SummerSync.Unity.World
             }
 
             const string LoosenWord = "loosen ";
-            if (what != null && what.StartsWith(LoosenWord, StringComparison.OrdinalIgnoreCase))
+            const string TightenWord = "tighten ";
+            bool loosen = what != null && what.StartsWith(LoosenWord, StringComparison.OrdinalIgnoreCase);
+            if (loosen || (what != null && what.StartsWith(TightenWord, StringComparison.OrdinalIgnoreCase)))
             {
-                PartEntry toLoosen = parts.Find(what.Substring(LoosenWord.Length).Trim());
-                if (toLoosen == null || slots[toLoosen.Index].Bolts.Length == 0)
+                string name = what.Substring(loosen ? LoosenWord.Length : TightenWord.Length).Trim();
+                PartEntry toTurn = parts.Find(name);
+                if (toTurn == null || slots[toTurn.Index].Bolts.Length == 0)
                 {
-                    return "No entry with bolts called '" + what.Substring(LoosenWord.Length).Trim() + "' (\"ss satsuma\" lists them).";
+                    return "No entry with bolts called '" + name + "' (\"ss satsuma\" lists them).";
                 }
 
-                loosening = slots[toLoosen.Index];
+                loosening = slots[toTurn.Index];
+                tightening = !loosen;
                 loosenTurns = 0;
-                return "Loosening the bolts of '" + toLoosen.Name + "' here, the wrench's way, one stage at a time; the others are told each turn.";
+                return (loosen ? "Loosening" : "Tightening") + " the bolts of '" + toTurn.Name + "' here, the wrench's way, one stage at a time; the others are told each turn.";
             }
 
             PartEntry asked = what == null ? null : parts.Find(what);

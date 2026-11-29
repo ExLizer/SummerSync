@@ -115,8 +115,15 @@ namespace SummerSync.Unity.Objects
         // each new part it sells onto its bench ("REPAIRSHOP/LOD/Store/ShopCashRegister/Register :: Data", states "Spawn" to
         // "Spawn 15": SetParent to its "_SpawnPoint"; level file decoded on 2026-10-18). It is the one part of that name in
         // the world, wherever it was until then; hanging there, it was no longer shared, and only the buyer saw it on the
-        // bench until they picked it up (2026-11-08).
-        private static readonly string[][] PlacedSpots = { new[] { "REPAIRSHOP", "LOD", "Store", "PartSpawn" } };
+        // bench until they picked it up (2026-11-08). And the shop's: its maker leaves a car battery it sells hanging from
+        // "STORE/SpawnItemStore" in the game that bought it, while the others make theirs loose (SpawnSync). Left out there,
+        // it was shared only once its buyer's player picked it up, and a copy that another player took first was a battery
+        // only that game had: put into the car, the others put in the nearest battery of theirs (2026-11-28).
+        private static readonly string[][] PlacedSpots =
+        {
+            new[] { "REPAIRSHOP", "LOD", "Store", "PartSpawn" },
+            new[] { "STORE", "SpawnItemStore" },
+        };
 
         // Or children of where the game switches on the envelope of a mail order: on the parts magazine ("ITEMS/parts
         // magazine(itemx)/EnvelopeSpawn") and in the house's mailbox ("YARD/PlayerMailBox/EnvelopeComputerSpawn"); it hangs

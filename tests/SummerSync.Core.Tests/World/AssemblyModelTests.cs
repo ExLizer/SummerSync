@@ -74,6 +74,26 @@ public class AssemblyModelTests
     }
 
     [Fact]
+    public void A_part_s_bolts_turn_only_while_it_is_on_unless_they_turn_loose()
+    {
+        // A door that came off by itself in a game that does not run the car: its removal set its list back to nothing,
+        // and that list is not its player's doing (2026-11-28: told, it unscrewed the door in the host's game).
+        Assert.False(AssemblyModel.BoltsTurn(AssemblyEntryFlags.ClearsBoltsOnRemove, installed: false));
+        Assert.True(AssemblyModel.BoltsTurn(AssemblyEntryFlags.ClearsBoltsOnRemove, installed: true));
+        Assert.False(AssemblyModel.BoltsTurn(AssemblyEntryFlags.None, installed: false));
+
+        // The block bolts on while it hangs from the hoist.
+        Assert.True(AssemblyModel.BoltsTurn(AssemblyEntryFlags.BoltsWhileLoose, installed: false));
+
+        // The model of the session answers the same for its own entries.
+        var car = new AssemblyModel(Satsuma());
+        Assert.False(car.BoltsActive(DoorLeft));
+        Assert.True(car.BoltsActive(Block));
+        car.Apply(AssemblyStep.Install(DoorLeft, 0, 0));
+        Assert.True(car.BoltsActive(DoorLeft));
+    }
+
+    [Fact]
     public void A_step_that_is_not_one_of_the_car_is_not_well_formed()
     {
         var car = new AssemblyModel(Satsuma());

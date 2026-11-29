@@ -20,7 +20,9 @@ namespace SummerSync.Core.World
         public const int MaxKeyBytes = 32;
         public const int MaxNameBytes = 64;
         public const int MaxValueNameBytes = 32;
-        public const int MaxValues = 24;
+
+        // A guest's own values (GuestNeeds, 15), what it is wanted for (8) and a death take 24; room for a few more.
+        public const int MaxValues = 32;
     }
 
     /// <summary>What a guest is in the host's world, kept with the host's save: its needs and where it stands.</summary>
@@ -170,6 +172,10 @@ namespace SummerSync.Core.World
     /// When a guest comes into the host's world, the host tells it what the save has of it, and the guest takes it: it
     /// does not come in with the needs and the place of the host's player, which is what the save's player has.
     ///
+    /// The host answers only once it has read its book (<see cref="LoadSaved"/>): a guest can be in the world while the
+    /// host is still in the menu or loading, and an answer then would say the save has nothing of it. Until then the
+    /// guest's question waits. Each time a guest loads the host's world it asks again, and is answered again.
+    ///
     /// This class only carries the news and keeps the book. Reading and writing the game is the game side's.
     /// </summary>
     public sealed class GuestReplication
@@ -182,7 +188,9 @@ namespace SummerSync.Core.World
         private readonly PacketReader reader = new PacketReader();
         private readonly Dictionary<string, GuestRecord> saved = new Dictionary<string, GuestRecord>();
         private readonly Dictionary<string, GuestRecord> live = new Dictionary<string, GuestRecord>();
-        private readonly HashSet<byte> answered = new HashSet<byte>();
+
+        // The guests who asked before the book was read, by player: their key.
+        private readonly Dictionary<byte, string> waiting = new Dictionary<byte, string>();
         private double clock;
         private double nextMalformedLog = double.NegativeInfinity;
         private bool detached;
@@ -216,7 +224,10 @@ namespace SummerSync.Core.World
             clock = now;
         }
 
-        /// <summary>The host: the book its save has, read from where it keeps it.</summary>
+        /// <summary>
+        /// The host: the book its save has, read from where it keeps it (an empty one if it has none, or it could not be
+        /// read). The guests who asked before are answered now.
+        /// </summary>
         public void LoadSaved(IEnumerable<GuestRecord> records)
         {
             saved.Clear();
@@ -224,6 +235,28 @@ namespace SummerSync.Core.World
             {
                 saved[record.Key] = record;
             }
+
+            HasBook = true;
+            if (waiting.Count == 0)
+            {
+                return;
+            }
+
+            var asked = new List<KeyValuePair<byte, string>>(waiting);
+            waiting.Clear();
+            for (int i = 0; i < asked.Count; i++)
+            {
+                Answer(asked[i].Key, asked[i].Value);
+            }
+        }
+
+        /// <summary>The host: whether its book has been read this session; until then the guests' questions wait.</summary>
+        public bool HasBook { get; private set; }
+
+        /// <summary>The host: how many guests are waiting for the book to be read.</summary>
+        public int Waiting
+        {
+            get { return waiting.Count; }
         }
 
         /// <summary>
@@ -275,7 +308,7 @@ namespace SummerSync.Core.World
 
         private void OnPlayerLeft(PlayerInfo player, DisconnectReason reason)
         {
-            answered.Remove(player.Id);
+            waiting.Remove(player.Id);
         }
 
         private void Write(GuestRecord record)
@@ -390,11 +423,17 @@ namespace SummerSync.Core.World
             }
         }
 
-        // The host: what its save has of a guest who just came, once a session.
+        // The host: what its save has of a guest who just loaded its world, once the book has been read.
         private void Answer(byte player, string key)
         {
-            if (!answered.Add(player))
+            if (!HasBook)
             {
+                if (!waiting.ContainsKey(player))
+                {
+                    log.Info(LogCategory.Net, "Guests: player " + player + " came into this world before this game read its save's guests; it is answered once it has.");
+                }
+
+                waiting[player] = key;
                 return;
             }
 

@@ -12,7 +12,8 @@ namespace SummerSync.Unity.World
         private const int LoosenMostTurns = 400;
 
         // "ss satsuma loosen <entry>" (a test aid): one stage off one of the entry's bolts at a time, the wrench's way, until
-        // they are all out; the game does what it does when a player does it (the block's mounts let the engine go).
+        // they are all out; the game does what it does when a player does it (the block's mounts let the engine go). And
+        // "ss satsuma tighten <entry>": one stage on at a time, until each is at its last.
         private void Loosen(double now)
         {
             if (loosening == null || now < nextLoosen)
@@ -24,9 +25,10 @@ namespace SummerSync.Unity.World
             for (int b = 0; b < loosening.Bolts.Length; b++)
             {
                 int stage = GameStage(loosening, b, true);
-                if (stage > 0 && loosenTurns < LoosenMostTurns)
+                bool more = tightening ? stage >= 0 && stage < loosening.Entry.Bolts[b].Stages : stage > 0;
+                if (more && loosenTurns < LoosenMostTurns)
                 {
-                    if (Turn(loosening, b, -1))
+                    if (Turn(loosening, b, tightening ? 1 : -1))
                     {
                         loosenTurns++;
                     }
@@ -35,7 +37,7 @@ namespace SummerSync.Unity.World
                 }
             }
 
-            log.Info(Category, "Car: test aid, the bolts of '" + loosening.Entry.Name + "' loosened here (" + loosenTurns + " turn(s)).");
+            log.Info(Category, "Car: test aid, the bolts of '" + loosening.Entry.Name + "' " + (tightening ? "tightened" : "loosened") + " here (" + loosenTurns + " turn(s)).");
             loosening = null;
         }
 
