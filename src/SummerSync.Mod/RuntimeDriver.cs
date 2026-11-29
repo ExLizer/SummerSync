@@ -150,6 +150,7 @@ namespace SummerSync.Unity
         private bool pickerFailed;
         private ChatBox chat;
         private bool chatFailed;
+        private bool modNoticesFailed;
         private ReportWindow report;
         private bool reportFailed;
         private bool pickerOffered;
@@ -862,6 +863,19 @@ namespace SummerSync.Unity
                     ChatFailed(exception);
                 }
             }
+            if (!modNoticesFailed)
+            {
+                try
+                {
+                    Net.ModNotices.Update(ModRuntime.Network.Manager, ModRuntime.Log, !playersFailed && players.LocalPlayer != null && !HostWorld.InMenu);
+                }
+                catch (Exception exception)
+                {
+                    modNoticesFailed = true;
+                    ModRuntime.Log.Error(LogCategory.Net, "Comparing the players' mods failed; it is off until the main menu loads again. " + exception);
+                }
+            }
+
             FrameMeter.Mark("chat.Update");
 
             if (!reportFailed)

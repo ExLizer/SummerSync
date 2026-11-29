@@ -609,7 +609,7 @@ namespace SummerSync.Unity.World
                     }
 
 
-                    log.Info(Category, "Car: '" + slot.Entry.Name + "' is " + (want ? "installed" : "off") + " here now.");
+                    log.Info(Category, "Car: '" + slot.Entry.Name + "' is " + (want ? "installed" : "off") + " here now" + (want ? WheelName(slot) : string.Empty) + ".");
                     Changed(slot, want, false, now);
                     if (want && installing == slot.Index && slot.Bolts.Length > 0)
                     {
@@ -779,8 +779,18 @@ namespace SummerSync.Unity.World
             log.Info(
                 Category,
                 "Car: '" + slot.Entry.Name + "' " + (game ? "installed" : "taken off") + " here" + (partRef != 0 ? " (part #" + partRef.ToString(CultureInfo.InvariantCulture) + ")" : string.Empty)
+                + (game ? WheelName(slot) : string.Empty)
                 + ": the others are told" + (game && partRef == 0 ? ", without a shared number: each puts in its own nearest part of that name" : string.Empty) + ".");
             Changed(slot, game, true, now);
+        }
+
+        // For a wheel slot, which wheel is on it (the name the game saves it by, its "Use" ID), to compare between games.
+        private string WheelName(Slot slot)
+        {
+            Transform wheel = slot.Corner >= 0 ? WheelAt(slot.Corner) : null;
+            PlayMakerFSM use = wheel == null ? null : DoorSync.FindMachine(wheel, UseMachine);
+            HutongGames.PlayMaker.FsmString id = use == null ? null : use.FsmVariables.FindFsmString("ID");
+            return id == null || string.IsNullOrEmpty(id.Value) ? string.Empty : " (the wheel " + id.Value + ")";
         }
 
         // Whether none of a part's bolts is being turned any more (once they are read, after the part settled in).

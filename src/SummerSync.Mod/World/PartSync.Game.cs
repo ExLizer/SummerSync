@@ -643,6 +643,15 @@ namespace SummerSync.Unity.World
                 return part;
             }
 
+            if (partRef != 0)
+            {
+                // Written down: the part another game put in is not the one that goes in here.
+                log.Info(
+                    Category,
+                    "Car: '" + slot.Entry.Name + "': the part numbered #" + partRef.ToString(CultureInfo.InvariantCulture) + " is "
+                    + (part == null ? "not shared here" : "'" + part.name + "' here") + "; the one of the record or the nearest loose '" + trigger.Part + "' goes in instead.");
+            }
+
             PartEntry entry = slot.Entry;
             if (entry.Family == PartFamily.Parented || entry.Family == PartFamily.Jointed)
             {

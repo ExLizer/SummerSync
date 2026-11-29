@@ -301,6 +301,15 @@ namespace SummerSync.Unity.Players
             return true;
         }
 
+        /// <summary>A line of the mod's own, for this player only: shown like the lines of players coming and going.</summary>
+        public static void Notice(string text, Color color)
+        {
+            if (!string.IsNullOrEmpty(text))
+            {
+                Add(text, color);
+            }
+        }
+
         private static string Describe(ChatLine line)
         {
             switch (line.Kind)

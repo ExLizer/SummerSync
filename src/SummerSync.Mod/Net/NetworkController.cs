@@ -122,6 +122,7 @@ namespace SummerSync.Unity.Net
         {
             if (RequireOffline("start the loopback test"))
             {
+                manager.LocalMods = ModNotices.Declared();
                 manager.StartLoopbackTest(PlayerName());
                 OnStarted("Loopback self-test running: a host and a client inside this game.");
             }
@@ -138,6 +139,7 @@ namespace SummerSync.Unity.Net
             {
                 lobby.Leave();
                 steamTransport = new SteamTransport(log, IsLobbyMember);
+                manager.LocalMods = ModNotices.Declared();
                 manager.StartHost(steamTransport, SteamTransport.Name, PlayerName());
                 OnStarted("Hosting on Steam. Creating the lobby...");
                 lobby.Create(manager.MaxPlayers);
@@ -187,6 +189,7 @@ namespace SummerSync.Unity.Net
             try
             {
                 var transport = new UdpTransport(lan ? IPAddress.Any : IPAddress.Loopback, port);
+                manager.LocalMods = ModNotices.Declared();
                 manager.StartHost(transport, UdpTransportName, PlayerName());
                 OnStarted("Hosting on UDP port " + transport.LocalPort + (lan ? " (LAN)." : " (this machine only)."));
             }
@@ -219,6 +222,7 @@ namespace SummerSync.Unity.Net
                 // A socket bound to the loopback address cannot reach other machines, and one bound to every
                 // interface makes Windows ask about the firewall: use the narrowest one that works.
                 var transport = new UdpTransport(IPAddress.IsLoopback(host) ? IPAddress.Loopback : IPAddress.Any, 0);
+                manager.LocalMods = ModNotices.Declared();
                 manager.StartClient(transport, UdpTransportName, UdpTransport.PeerId(host, port), PlayerName());
                 OnStarted("Joining " + host + ":" + port + " over UDP...");
             }
@@ -527,6 +531,7 @@ namespace SummerSync.Unity.Net
             try
             {
                 steamTransport = new SteamTransport(log, peer => peer == host || IsLobbyMember(peer));
+                manager.LocalMods = ModNotices.Declared();
                 manager.StartClient(steamTransport, SteamTransport.Name, host, PlayerName());
                 OnStarted("Connecting to " + SteamFriends.GetFriendPersonaName(new CSteamID(host)) + " over Steam...");
             }

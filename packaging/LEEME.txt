@@ -26,6 +26,10 @@ Qué necesitás
 - MSCLoader, el cargador de mods, instalado en el juego. SummerSync NO lo trae
   ni lo instala: conseguilo e instalalo por tu cuenta, de su fuente oficial.
   SummerSync se probó con MSCLoader 1.4.2.
+- Los mismos mods para todos, en las mismas versiones, o ningún otro mod: lo
+  que agrega otro mod (piezas, objetos, vehículos) existe solo en el juego de
+  quien tiene ese mod, y SummerSync no está probado con otros mods. No te
+  frena: te avisa cuando tus mods y los del host no son los mismos.
 - Ser amigo en Steam del host.
 
 
@@ -114,6 +118,10 @@ Qué se comparte entre los jugadores
   juegan en una copia guardada en la carpeta de ajustes del mod.
 - Las canciones de la radio del host (los archivos de la carpeta Radio) se les
   mandan a los invitados, para que todos escuchen lo mismo.
+- La lista de tus mods (los que MSCLoader tiene cargados y activos: nombre,
+  ID y versión) se les manda a los otros jugadores de la sesión: la de un
+  invitado al host, y la del host a cada invitado. Sirve para avisarles a los
+  dos cuando las listas no son iguales.
 - Algunas líneas del registro de los invitados (advertencias y parte de lo que
   pasa) llegan al registro del host. Los registros tienen tu nombre de Steam, tu
   identificador de Steam y la carpeta donde está instalado el juego.
@@ -122,7 +130,7 @@ Qué se comparte entre los jugadores
 - Un reporte de bug, solo cuando mandás uno (Esc > REPORT A BUG, F6 o /report
   en el chat, y después Enviar): los registros del mod (el de esta partida y
   los cinco anteriores), sus ajustes y teclas, el output_log.txt del juego y una
-  foto de la sesión en ese momento van al servidor de reportes de SummerSync,
+  foto de la sesión en ese momento (con la lista de tus mods) van al servidor de reportes de SummerSync,
   por el cliente de Steam. La carpeta de tu usuario de Windows se saca de las
   rutas. Llevan los nombres e identificadores de Steam de los jugadores y lo que
   se dijo en el chat. En una sesión, a los demás se les avisa el código del

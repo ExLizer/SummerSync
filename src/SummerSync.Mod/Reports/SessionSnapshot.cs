@@ -6,6 +6,7 @@ using SummerSync.Core;
 using SummerSync.Core.Net;
 using SummerSync.Core.Objects;
 using SummerSync.Core.Players;
+using SummerSync.Unity.Net;
 using SummerSync.Unity.Objects;
 using SummerSync.Unity.Vehicles;
 using SummerSync.Unity.World;
@@ -15,7 +16,7 @@ namespace SummerSync.Unity.Reports
 {
     /// <summary>
     /// What the session looks like in this game at the moment a bug report is made, as text for the report's snapshot.txt
-    /// and the log: the build and the frames; the session as "ss status" says it; each player with their place, vehicle,
+    /// and the log: the build and the frames; the session as "ss status" says it; this game's mods and how the other players' compare; each player with their place, vehicle,
     /// seat and what they hold; each vehicle with who runs it, where and how fast, and whether it is under the ground (and
     /// "ss car" for the ones near); the loose things held, moving, near the local player or under the map, with who runs
     /// each and why it is kinematic; the Satsuma's tyres; and the last slow frames.
@@ -45,6 +46,7 @@ namespace SummerSync.Unity.Reports
                 HostWorld.AppendStatus(world);
                 Indent(text, world.ToString());
             });
+            Part(text, "mods", () => ModNotices.AppendSnapshot(text, manager));
             Part(text, "players", () => Players(text, manager, localPlayer));
             Part(text, "vehicles", () => vehicles.Snapshot(text, localPlayer));
             Part(text, "loose objects", () => objects.Snapshot(text, localPlayer));

@@ -177,6 +177,16 @@ namespace SummerSync.Core.Vehicles
 
         public string Machine { get; internal set; }
 
+        /// <summary>
+        /// A game object variable of <see cref="Machine"/> that holds the object whose machine <see cref="FollowMachine"/>
+        /// is the one that decides (the wheel on a hub), or null when <see cref="Machine"/> decides itself. The object it
+        /// holds changes with the game (another wheel put on the hub).
+        /// </summary>
+        public string FollowVariable { get; internal set; }
+
+        /// <summary>The machine of the followed object that decides, or null.</summary>
+        public string FollowMachine { get; internal set; }
+
         public ChanceBlock Block { get; internal set; }
 
         /// <summary>Weights: the state whose random choice is changed. Hold: the state it is sent away from.</summary>
@@ -292,7 +302,7 @@ namespace SummerSync.Core.Vehicles
         private static readonly string[] GateKeys = { "path", "fsm", "states" };
         private static readonly string[] MirrorKeys = { "path", "axis" };
         private static readonly string[] FollowKeys = { "variable", "fsm" };
-        private static readonly string[] ChanceKeys = { "name", "path", "each", "fsm", "block", "state", "events", "to", "variable", "value", "note" };
+        private static readonly string[] ChanceKeys = { "name", "path", "each", "fsm", "follow", "block", "state", "events", "to", "variable", "value", "note" };
         private static readonly string[] OutcomeKeys = { "code", "entry", "path", "fsm", "from", "into", "event", "undo", "note" };
         private static readonly string[] UndoKeys = { "state", "event", "below", "radius" };
         private static readonly string[] Blocks = { "none", "pause", "weights", "hold", "force" };
@@ -611,6 +621,30 @@ namespace SummerSync.Core.Vehicles
             if (chance.EachBoltCheck && chance.Block != ChanceBlock.Weights)
             {
                 throw new FormatException(what + " is on every bolt check; only its weights can be changed there.");
+            }
+
+            object follow;
+            if (item.TryGetValue("follow", out follow) && follow != null)
+            {
+                string where = what + "'s \"follow\"";
+                Dictionary<string, object> through = JsonReader.Object(follow, where);
+                RequireKeys(through, FollowKeys, where);
+                chance.FollowVariable = JsonReader.String(through, "variable", where);
+                chance.FollowMachine = JsonReader.String(through, "fsm", where);
+                if (chance.FollowVariable.Length == 0 || chance.FollowMachine.Length == 0)
+                {
+                    throw new FormatException(what + " follows nothing: its \"follow\" needs a variable and a machine.");
+                }
+
+                if (chance.EachBoltCheck)
+                {
+                    throw new FormatException(what + " is on every bolt check; it follows nothing there.");
+                }
+
+                if (chance.Block == ChanceBlock.None)
+                {
+                    throw new FormatException(what + " is not kept from deciding; it has nothing to follow.");
+                }
             }
 
             return chance;

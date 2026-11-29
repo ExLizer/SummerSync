@@ -25,6 +25,10 @@ What you need
 - MSCLoader, the mod loader, installed in the game. SummerSync does NOT include
   it nor install it: get it and install it yourself from its official source.
   SummerSync was tested with MSCLoader 1.4.2.
+- The same mods for everyone, in the same versions, or no other mods at all:
+  what another mod adds (parts, items, vehicles) exists only in the game of
+  whoever has that mod, and SummerSync is not tested with other mods. It does
+  not stop you: it tells you when your mods and the host's are not the same.
 - To be Steam friends with the host.
 
 
@@ -109,6 +113,10 @@ What is shared between players
   kept in the mod's settings folder.
 - The host's radio songs (the files of the Radio folder) are sent to the guests
   so that everyone hears the same.
+- The list of your mods (the ones MSCLoader has loaded and switched on: their
+  name, ID and version) is sent to the other players of the session: a
+  guest's to the host, and the host's to each guest. It is used to warn both
+  when the lists differ.
 - Some of the guests' log lines (warnings and part of what happens) are sent
   to the host's log. The logs hold your Steam name, your Steam ID and the folder where
   the game is installed.
@@ -117,7 +125,7 @@ What is shared between players
 - A bug report, only when you send one (Esc > REPORT A BUG, F6 or /report in
   the chat, and then Send): the mod's logs (this game's and the five before
   it), its settings and keys, the game's output_log.txt and a picture of the
-  session at that moment go to SummerSync's reports server, through the Steam
+  session at that moment (with the list of your mods) go to SummerSync's reports server, through the Steam
   client. Your Windows user folder is taken out of the paths. They hold the
   players' Steam names and IDs and what was said in the chat. In a session the
   other players are told the report's code and asked whether to send theirs.

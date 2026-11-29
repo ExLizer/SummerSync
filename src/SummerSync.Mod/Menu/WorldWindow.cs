@@ -75,6 +75,10 @@ namespace SummerSync.Unity.Menu
         private GUIStyle nameStyle;
         private GUIStyle lineStyle;
         private GUIStyle smallStyle;
+        private GUIStyle modsStyle;
+        private string modsShown;
+        private GUIContent modsContent;
+        private float modsHeight;
         private GUIStyle tagStyle;
         private GUIStyle buttonStyle;
         private GUIStyle chooseStyle;
@@ -914,7 +918,17 @@ namespace SummerSync.Unity.Menu
                 statusHeight = status == null ? 0f : smallStyle.CalcHeight(statusContent, width - (2f * pad));
             }
 
-            float height = pad + (30f * k) + (26f * k) + (saved != null ? 22f * k : 0f) + (10f * k) + (count * 24f * k) + (status != null ? statusHeight + (8f * k) : 0f) + pad;
+            // How the players' mods differ, if they do.
+            string mods = ModNotices.LobbyText(manager);
+            if (!ReferenceEquals(mods, modsShown))
+            {
+                modsShown = mods;
+                modsContent = mods == null ? null : new GUIContent(mods);
+                modsHeight = mods == null ? 0f : modsStyle.CalcHeight(modsContent, width - (2f * pad));
+            }
+
+            float height = pad + (30f * k) + (26f * k) + (saved != null ? 22f * k : 0f) + (10f * k) + (count * 24f * k) + (status != null ? statusHeight + (8f * k) : 0f)
+                + (mods != null ? modsHeight + (10f * k) : 0f) + pad;
             float right = Mathf.Min(Screen.width - (16f * k), column.xMax + (6f * k));
             var box = new Rect(right - width, Mathf.Max(16f * k, column.y - (18f * k) - height), width, height);
             GUI.Box(box, GUIContent.none, roundedStyle);
@@ -959,6 +973,13 @@ namespace SummerSync.Unity.Menu
             {
                 y += 8f * k;
                 GUI.Label(new Rect(x, y, inner, statusHeight), statusContent, Message != null ? messageLeftStyle : smallStyle);
+                y += statusHeight;
+            }
+
+            if (mods != null)
+            {
+                y += 10f * k;
+                GUI.Label(new Rect(x, y, inner, modsHeight), modsContent, modsStyle);
             }
         }
 
@@ -1103,6 +1124,11 @@ namespace SummerSync.Unity.Menu
             lineStyle.normal.textColor = new Color(0.9f, 0.91f, 0.93f);
             smallStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(13 * k), alignment = TextAnchor.MiddleLeft, wordWrap = true };
             smallStyle.normal.textColor = new Color(0.68f, 0.7f, 0.74f);
+            modsStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(13 * k), alignment = TextAnchor.UpperLeft, wordWrap = true, richText = false };
+            modsStyle.normal.textColor = new Color(1f, 0.78f, 0.35f);
+            modsShown = null;
+            modsContent = null;
+            modsHeight = 0f;
             tagStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(12 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             tagStyle.normal.textColor = new Color(0.98f, 0.86f, 0.2f);
             plusStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(72 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };

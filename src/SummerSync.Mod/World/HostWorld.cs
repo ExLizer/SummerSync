@@ -88,6 +88,7 @@ namespace SummerSync.Unity.World
         private static string guestTitle;
         private static bool wasGuest;
         private static bool wasConnected;
+        private static bool wasJoining;
 
         // What is shown on the screen, built when it changes.
         private static string banner;
@@ -229,6 +230,16 @@ namespace SummerSync.Unity.World
                 hostName = HostName(session);
             }
 
+            // In a host's lobby with the link still being made (it took 18 s in a report): "Continue" would go into this
+            // player's own world, and the session would take that over as the host's once connected.
+            bool joining = session != null && session.Role == SessionRole.Client && session.State == SessionState.Connecting && playFolder != null;
+            if (joining && !wasJoining && log != null)
+            {
+                log.Info(LogCategory.Net, "Connecting to a host: the menu offers no 'Continue' nor 'New game' until it is connected and its world is here.");
+            }
+
+            wasJoining = joining;
+
             if (connected && session.Role == SessionRole.Host)
             {
                 Offer(now);
@@ -257,7 +268,9 @@ namespace SummerSync.Unity.World
             // The host may have chosen another of its worlds since the copy here was made: then the copy is not a save of it.
             WorldManifest heard = share == null ? null : share.Manifest;
             bool sameWorld = heard == null || heard.Key == 0UL || folderKey == 0UL || heard.Key == folderKey;
-            GuestWorldDecision decision = GuestWorldPolicy.Decide(inMenu && levelKnown, guest, ready, folder, folderWorld, played, sameWorld);
+            GuestWorldDecision decision = joining
+                ? GuestWorldPolicy.Joining(inMenu && levelKnown, folder, folderWorld)
+                : GuestWorldPolicy.Decide(inMenu && levelKnown, guest, ready, folder, folderWorld, played, sameWorld);
             if (decision.Folder == SaveFolder.Own && folder == SaveFolder.Host)
             {
                 UseOwn();
@@ -286,7 +299,9 @@ namespace SummerSync.Unity.World
                         ? Texts.Pick(
                             "Connected, but SummerSync has no folder of its own to keep the host's world in: you will play in your own save.",
                             "Conectado, pero SummerSync no tiene una carpeta propia donde guardar el mundo del host: vas a jugar en tu partida.")
-                        : MenuBanner(guest, connected && session.Role == SessionRole.Host, offer);
+                        : joining
+                            ? Texts.Pick("Connecting to the host...", "Conectando con el host...")
+                            : MenuBanner(guest, connected && session.Role == SessionRole.Host, offer);
                 }
             }
             else

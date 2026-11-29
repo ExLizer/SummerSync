@@ -140,6 +140,12 @@ namespace SummerSync.Unity.Vehicles
         private Tracked driven;
         private Tracked ridden;
 
+        // What the local player hung from when last looked at, and whether that is a bed's pivot (LyingInBed).
+        private const string BedPivotName = "AnimPivot";
+        private const string BedName = "Sleep";
+        private Transform bedLooked;
+        private bool inBedThen;
+
         // The vehicle the local player still stands in although it no longer carries them: its physics came to
         // run on this machine.
         private Tracked stayedIn;
@@ -255,6 +261,7 @@ namespace SummerSync.Unity.Vehicles
             driven = null;
             Tracked carried = null;
             Tracked touched = null;
+            bool inBed = LyingInBed();
             for (int i = tracked.Count - 1; i >= 0; i--)
             {
                 Tracked vehicle = tracked[i];
@@ -268,8 +275,8 @@ namespace SummerSync.Unity.Vehicles
                 }
 
                 // At the wheel the game hangs the player from the driver's head, inside the vehicle. A passenger hangs from
-                // the mod's seat.
-                if (player.parent != null && player.parent != seatLean && player.IsChildOf(vehicle.Root))
+                // the mod's seat, and one who lies down to sleep on a seat from the bed's pivot: neither drives.
+                if (player.parent != null && player.parent != seatLean && !inBed && player.IsChildOf(vehicle.Root))
                 {
                     driven = vehicle;
                 }
@@ -1226,6 +1233,22 @@ namespace SummerSync.Unity.Vehicles
             {
                 current.ClearWorld();
             }
+        }
+
+        // Whether the game hangs the local player from a bed's pivot: every bed of the game, the seats of the Satsuma, the Gifu
+        // and the Ruscko among them, is a "SleepTrigger" whose machine "Activate" hangs the player from "Sleep/AnimPivot" to lie
+        // down (level file). Looked at again only when what the player hangs from changes: a name is a new string each time.
+        private bool LyingInBed()
+        {
+            Transform parent = player.parent;
+            if (parent != bedLooked)
+            {
+                bedLooked = parent;
+                Transform above = parent == null ? null : parent.parent;
+                inBedThen = above != null && parent.name == BedPivotName && above.name == BedName;
+            }
+
+            return inBedThen;
         }
 
         // Gets the local player on a vehicle they have walked into, and off one they have walked out of.
@@ -2989,12 +3012,45 @@ namespace SummerSync.Unity.Vehicles
                     }
                 }
 
+                ShowDifferential();
+
                 // A driver who gets out lets go of the pedals: the Satsuma's brake and clutch keep the last angle written to them
                 // until the local player drives it.
                 if (hasDriver || pedalsShown)
                 {
                     Cockpit.ShowPedals(hasDriver ? controls : default(VehicleControls));
                     pedalsShown = hasDriver;
+                }
+            }
+
+            // The speed of the differential as the game's drivetrain works it out from its driven wheels (their mean spin, in
+            // "FixedUpdate"), which runs only where the vehicle is simulated: the gauges read it for their needles, and the
+            // Satsuma's speedometer makes it the global "SpeedKMH" that its wheels read to break off with loose bolts (level
+            // file). Not written, it stayed at what it was when this machine last ran the vehicle, for as long as another one
+            // ran it (a report of 2026-11-28: with the car parked, the wheels whose bolts the other player took out broke off
+            // here).
+            private void ShowDifferential()
+            {
+                Wheel[] powered = drivetrain == null ? null : drivetrain.poweredWheels;
+                if (powered == null || powered.Length == 0)
+                {
+                    return;
+                }
+
+                float spin = 0f;
+                int counted = 0;
+                for (int i = 0; i < powered.Length; i++)
+                {
+                    if (powered[i] != null)
+                    {
+                        spin += powered[i].angularVelocity;
+                        counted++;
+                    }
+                }
+
+                if (counted > 0)
+                {
+                    drivetrain.differentialSpeed = spin / counted;
                 }
             }
 

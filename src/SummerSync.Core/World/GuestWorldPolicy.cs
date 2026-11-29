@@ -53,9 +53,26 @@ namespace SummerSync.Core.World
     /// - Every time a guest is about to go into the host's world, it is copied again: what the game wrote into the
     ///   copy the last time (a guest's own save, the game deleting it when the player died) does not count.
     /// - Anyone who is not a connected guest uses their own world, and the menu is the game's.
+    /// - Except a player still connecting to a host (<see cref="Joining"/>): the menu offers nothing yet, and the folder
+    ///   stays as it is. A link can take many seconds to be made, and "Continue" in that time loaded the player's own
+    ///   world, which the session then took over as the host's.
     /// </summary>
     public static class GuestWorldPolicy
     {
+        /// <summary>A player connecting to a host as a guest, not connected yet.</summary>
+        /// <param name="inMenu">In the main menu.</param>
+        /// <param name="folder">The folder the game uses now.</param>
+        /// <param name="world">With <see cref="SaveFolder.Host"/>: which world is in it.</param>
+        public static GuestWorldDecision Joining(bool inMenu, SaveFolder folder, ulong world)
+        {
+            return new GuestWorldDecision
+            {
+                Folder = folder,
+                World = folder == SaveFolder.Host ? world : 0UL,
+                Menu = inMenu ? MenuOffer.Wait : MenuOffer.Game,
+            };
+        }
+
         /// <param name="inMenu">In the main menu, where choosing is safe.</param>
         /// <param name="guest">Connected to a session as a client.</param>
         /// <param name="ready">The host's world that is here, whole; 0 for none.</param>

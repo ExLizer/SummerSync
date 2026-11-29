@@ -47,6 +47,8 @@ namespace SummerSync.Unity.Net
 
         private const string ReportUsage = "ss report [<text>|status|snapshot|no|close]   The bug report (F6 unless changed in the mod's keys, REPORT A BUG in the Esc menu and the main menu, '/report' in the chat): opens its window, with that text if given; 'status', where reports go and the last one sent; 'snapshot', writes to the log the session as a report would carry it, sending nothing; 'no', leaves another player's report unanswered. Developers' build, test aids: 'url <address>|reset', 'send' (as the Send button), 'gzipstream', 'escape'";
 
+        private const string ModsUsage = "ss mods [declare <id> [version]|hide <id>|reset]   The mods this game tells a session it has, and how the other players' compare (a guest's with the host's, the host's with each guest's). Developers' build, test aids: 'declare' says this game has that mod, or has it in that version; 'hide' leaves one out; 'reset' undoes both";
+
         private const string ChatUsage = "ss chat [<text>]   The text chat (Y in the game, unless changed in the mod's keys): how it stands; with a text, says it as if typed";
 
         // What only helps testing, and changes the world or this game's connection: brings vehicles, moves the clock, the
@@ -272,6 +274,12 @@ namespace SummerSync.Unity.Net
                 return;
             }
 
+            if (args.Length > 0 && string.Equals(args[0], "mods", System.StringComparison.OrdinalIgnoreCase))
+            {
+                ModConsole.Print(Prefix + ModNotices.Command(ModRuntime.Network.Manager, args));
+                return;
+            }
+
             if (args.Length > 0 && string.Equals(args[0], "chat", System.StringComparison.OrdinalIgnoreCase))
             {
                 ModConsole.Print(Prefix + RuntimeDriver.Chat(args.Length > 1 ? string.Join(" ", args, 1, args.Length - 1) : null));
@@ -310,6 +318,7 @@ namespace SummerSync.Unity.Net
                     ModConsole.Print(WoodUsage);
                     ModConsole.Print(LookUsage);
                     ModConsole.Print(ChatUsage);
+                    ModConsole.Print(ModsUsage);
                     ModConsole.Print(ReportUsage);
                     ModConsole.Print(LobbyUsage);
                     ModConsole.Print(WorldsUsage);

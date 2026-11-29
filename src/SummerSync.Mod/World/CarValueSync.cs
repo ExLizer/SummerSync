@@ -40,7 +40,8 @@ namespace SummerSync.Unity.World
     /// off, a worn part that fails) decide only on the machine that runs the car. On the others, each is kept from it
     /// the way the book says: switched off whole (<see cref="PausedMachine"/>), its random choice made to never pick
     /// the events that decide, sent away from the state that starts the chain (the mechanical wear, which must still
-    /// hear SAVEGAME), or held by a variable (a tyre's wear rate). What they decide on the machine that runs the car
+    /// hear SAVEGAME; a wheel breaking itself off, found through the hub that holds it), or held by a variable (a tyre's
+    /// wear rate). What they decide on the machine that runs the car
     /// travels as an outcome on the entry: a damage flag of the part database turning on or off, a tyre going flat, a
     /// part breaking off; another game is made to do the same its own way (IS_DAMAGED, REPAIR, PUNCTURE). A repair is
     /// told from whichever machine's game made it (the repair shop, the parts salesman are where the player is).
@@ -82,6 +83,11 @@ namespace SummerSync.Unity.World
         private readonly List<PunctureWatch> punctures = new List<PunctureWatch>();
         private readonly Dictionary<int, int> breakOffs = new Dictionary<int, int>();
         private readonly HashSet<int> held = new HashSet<int>();
+
+        // Of the held machines, those found through another machine's variable (the wheel on a hub), by the chance's name; and
+        // those already written down as held.
+        private readonly Dictionary<int, string> heldFollowed = new Dictionary<int, string>();
+        private readonly HashSet<int> heldSaid = new HashSet<int>();
         private readonly HashSet<string> warned = new HashSet<string>();
         private readonly List<AssemblyStep> deferred = new List<AssemblyStep>();
 
@@ -263,13 +269,23 @@ namespace SummerSync.Unity.World
 
                 var chance = new Chance { Spec = spec };
                 chances.Add(chance);
-                chance.Machine = FindMachine(spec.Place, spec.Machine);
+                if (spec.FollowVariable != null)
+                {
+                    chance.Holder = FindMachine(spec.Place, spec.Machine);
+                    Follow(chance);
+                }
+                else
+                {
+                    chance.Machine = FindMachine(spec.Place, spec.Machine);
+                }
+
                 if (spec.Block == ChanceBlock.None)
                 {
                     continue;
                 }
 
-                if (chance.Machine == null)
+                // Unity's null check is also true for a destroyed object.
+                if ((spec.FollowVariable != null ? chance.Holder : chance.Machine) == null)
                 {
                     missingChances.Add(spec.Name);
                 }
@@ -783,7 +799,15 @@ namespace SummerSync.Unity.World
                 Chance chance = chances[i];
 
                 // Unity's null check is also true for a destroyed object.
-                if (chance.Machine == null && chance.Spec.Place != null)
+                if (chance.Spec.FollowVariable != null)
+                {
+                    if (chance.Holder == null)
+                    {
+                        chance.Holder = FindMachine(chance.Spec.Place, chance.Spec.Machine);
+                        chance.Through = null;
+                    }
+                }
+                else if (chance.Machine == null && chance.Spec.Place != null)
                 {
                     chance.Machine = FindMachine(chance.Spec.Place, chance.Spec.Machine);
                 }
@@ -1046,7 +1070,25 @@ namespace SummerSync.Unity.World
                 // Inside the machine's own action: it goes to the hold's state once this action is done, and the rest of
                 // the state is not run.
                 machine.SendEvent(HoldEvent);
+                sync.NoteHeld(id, machine);
             }
+        }
+
+        // A followed machine kept from deciding (a wheel that would have broken itself off here) is written down once per
+        // machine while another machine runs the car.
+        private void NoteHeld(int id, PlayMakerFSM machine)
+        {
+            string name;
+            if (!heldFollowed.TryGetValue(id, out name) || !heldSaid.Add(id))
+            {
+                return;
+            }
+
+            FsmString saveName = machine.FsmVariables.FindFsmString("ID");
+            log.Info(
+                LogCategory.Vehicle,
+                "Car numbers: '" + name + "' would have decided here, where another machine runs the car ('" + machine.name + "'"
+                + (saveName == null || string.IsNullOrEmpty(saveName.Value) ? string.Empty : ", " + saveName.Value) + "): held; that machine's game says what happens.");
         }
 
         // Keeps every chance machine from deciding (on a machine that does not run the car), or lets every one go.
@@ -1073,6 +1115,12 @@ namespace SummerSync.Unity.World
             for (int i = 0; i < chances.Count; i++)
             {
                 Chance chance = chances[i];
+                if (chance.Spec.FollowVariable != null)
+                {
+                    // Another wheel on the hub is another machine to keep from deciding (the one before stays kept).
+                    Follow(chance);
+                }
+
                 if (!chance.Applied)
                 {
                     if (clock >= chance.RetryAt)
@@ -1140,6 +1188,11 @@ namespace SummerSync.Unity.World
                     }
 
                     held.Add(machine.GetInstanceID());
+                    if (chance.Spec.FollowVariable != null)
+                    {
+                        heldFollowed[machine.GetInstanceID()] = chance.Spec.Name;
+                    }
+
                     chance.Applied = true;
                     break;
                 case ChanceBlock.Force:
@@ -1267,8 +1320,44 @@ namespace SummerSync.Unity.World
             }
 
             held.Clear();
+            heldFollowed.Clear();
+            heldSaid.Clear();
             blockedCount = 0;
             blocking = false;
+        }
+
+        // The machine of the object a variable of the chance's place holds now (the wheel on the hub; another wheel put on
+        // it is another machine, and an empty hub none): true if it changed, and then it is kept from deciding again. The
+        // one before stays as it was kept until this machine runs the car: a wheel off the car does not break off.
+        private bool Follow(Chance chance)
+        {
+            // Unity's null check is also true for a destroyed object.
+            if (chance.Holder == null)
+            {
+                return false;
+            }
+
+            if (chance.Through == null)
+            {
+                chance.Through = chance.Holder.FsmVariables.FindFsmGameObject(chance.Spec.FollowVariable);
+            }
+
+            GameObject now = chance.Through == null ? null : chance.Through.Value;
+            if (now == chance.Followed)
+            {
+                return false;
+            }
+
+            if (chance.Applied && blockedCount > 0)
+            {
+                blockedCount--;
+            }
+
+            chance.Followed = now;
+            chance.Machine = now == null ? null : DoorSync.FindMachine(now.transform, chance.Spec.FollowMachine);
+            chance.Applied = false;
+            chance.RetryAt = 0.0;
+            return true;
         }
 
         // ---- The outcomes ----
@@ -1766,6 +1855,11 @@ namespace SummerSync.Unity.World
         {
             public CarChance Spec;
             public PlayMakerFSM Machine;
+
+            // With a "follow": the place's machine, its variable, and the object the machine that decides is on.
+            public PlayMakerFSM Holder;
+            public FsmGameObject Through;
+            public GameObject Followed;
             public bool Applied;
             public double RetryAt;
             public PausedMachine Paused;

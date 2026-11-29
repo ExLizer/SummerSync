@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using SummerSync.Core.Logging;
+using SummerSync.Core.Mods;
 using SummerSync.Core.Objects;
 using SummerSync.Core.Vehicles;
 using SummerSync.Core.Players;
@@ -72,6 +74,12 @@ namespace SummerSync.Core.Net
         public string GameVersion { get; set; }
 
         public int MaxPlayers { get; set; }
+
+        /// <summary>
+        /// The mods this game has loaded besides this one, which the next session tells the other players
+        /// (<see cref="Mods"/>). Set before starting a session; none when not set.
+        /// </summary>
+        public IList<ModEntry> LocalMods { get; set; }
 
         /// <summary>
         /// Seconds a client keeps asking before giving up. Generous, because a Steam P2P link that has to fall
@@ -272,6 +280,15 @@ namespace SummerSync.Core.Net
             get { return local == null ? null : local.Reports; }
         }
 
+        /// <summary>
+        /// The mods of the other players against this game's, or null when offline. In the loopback test, the client end,
+        /// like <see cref="Chat"/>.
+        /// </summary>
+        public ModListReplication Mods
+        {
+            get { return local == null ? null : local.Mods; }
+        }
+
         /// <summary>Datagrams the simulator dropped on purpose during the current session.</summary>
         public long SimulatedDrops
         {
@@ -380,11 +397,13 @@ namespace SummerSync.Core.Net
             {
                 loopbackHost.Players.Update(now);
                 loopbackHost.Chat.Update(now);
+                loopbackHost.Mods.Update(now);
             }
 
             local.Players.Update(now);
             local.Chat.Update(now);
             local.Reports.Update(now);
+            local.Mods.Update(now);
             local.Objects.Update(now);
             local.Vehicles.Update(now);
             local.Switches.Update(now);
@@ -475,6 +494,7 @@ namespace SummerSync.Core.Net
                 Art = new FileTransfer(session, log, FileChannel.Art),
                 Chat = new ChatReplication(session, log),
                 Reports = new ReportReplication(session, log),
+                Mods = new ModListReplication(session, log, LocalMods),
             };
         }
 
@@ -539,6 +559,7 @@ namespace SummerSync.Core.Net
                     link.Art.Detach();
                     link.Chat.Detach();
                     link.Reports.Detach();
+                    link.Mods.Detach();
                     if (link.Session.StaleDatagrams > 0 || link.Session.MalformedDatagrams > 0)
                     {
                         log.Info(
@@ -671,6 +692,8 @@ namespace SummerSync.Core.Net
             public ChatReplication Chat { get; set; }
 
             public ReportReplication Reports { get; set; }
+
+            public ModListReplication Mods { get; set; }
         }
     }
 }

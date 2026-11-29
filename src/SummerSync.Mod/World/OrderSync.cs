@@ -75,6 +75,7 @@ namespace SummerSync.Unity.World
 
         private static readonly HashSet<int> BoxesHooked = new HashSet<int>();
         private static readonly HashSet<int> CountersHooked = new HashSet<int>();
+        private static readonly HashSet<int> TimersHooked = new HashSet<int>();
         private const string CounterMachine = "Use";
         private const string CounterPayState = "State 3";
         private static OrderSync active;
@@ -326,6 +327,7 @@ namespace SummerSync.Unity.World
                 orders[i].Watch();
                 int which = i;
                 orders[i].HookCounter(() => CounterPaid(which));
+                orders[i].HookTimer(() => TimerAtPost(which), () => TimerTakesOut(which));
                 orders[i].HookButton(() => OrderedHere(which));
                 if (!orders[i].HasLetter)
                 {
@@ -523,9 +525,71 @@ namespace SummerSync.Unity.World
                 return;
             }
 
+            order.PaymentTold = true;
             order.PaidSaid = Math.Max(order.PaidSaid, order.PaidHeard) + 1;
             current.Set(Key + order.Name + "/paid", new[] { order.PaidSaid });
             log.Info(Category, "Orders: the " + order.Name + " order was paid in this game; the others take its boxes out.");
+        }
+
+        private static void TimerAtPost(int which)
+        {
+            OrderSync sync = active;
+            if (sync != null && which >= 0 && which < sync.orders.Length)
+            {
+                sync.AtPost(sync.orders[which]);
+            }
+        }
+
+        private static void TimerTakesOut(int which)
+        {
+            OrderSync sync = active;
+            if (sync != null && which >= 0 && which < sync.orders.Length)
+            {
+                sync.TakesOut(sync.orders[which]);
+            }
+        }
+
+        // The host's timer has just come to the post office. Told from the state itself, not from the frame's look at the
+        // timer: with the order paid already ("Paid" true), the timer goes on and takes the boxes out in the same frame, and
+        // the clients, never told, kept waiting for an order the host had in its hands.
+        private void AtPost(Order order)
+        {
+            if (!host || current == null || session == null || session.State != SessionState.Connected)
+            {
+                return;
+            }
+
+            int[] list = order.HasList ? order.ReadList(boxNames) : new int[0];
+            order.PaymentTold = false;
+            order.PhaseSaid = Order.AtPostOffice;
+            order.ListSaid = list;
+            order.ListDirty = false;
+            current.Set(Key + order.Name, WithHead(Order.AtPostOffice, order.HasList ? ToWire(list) : new int[0]));
+            log.Info(Category, "Orders: the " + order.Name + " order is at the post office (" + Count(list) + " box(es)); it can be paid in any game.");
+        }
+
+        // The host's timer takes the boxes out. If nobody paid at a counter since the order came to the post office (it came
+        // paid: something in this game paid it, not the counter), the others are told it is paid, so that their games take
+        // the same boxes out as this one does. Once per order: the timer comes here once for each box.
+        private void TakesOut(Order order)
+        {
+            if (!host || order.PaymentTold || current == null || session == null || session.State != SessionState.Connected)
+            {
+                return;
+            }
+
+            if (order.PhaseSaid != Order.AtPostOffice)
+            {
+                AtPost(order);
+            }
+
+            order.PaymentTold = true;
+            order.PaidSaid = Math.Max(order.PaidSaid, order.PaidHeard) + 1;
+            current.Set(Key + order.Name + "/paid", new[] { order.PaidSaid });
+            log.Info(
+                Category,
+                "Orders: this game takes the boxes of the " + order.Name + " order out without a payment at a counter (it came to the post office paid);"
+                + " the others take theirs out too.");
         }
 
         // This game posted an order: the host's own counts; a client tells the host.
@@ -575,6 +639,7 @@ namespace SummerSync.Unity.World
             current.Set(Key + order.Name, WithHead(phase, order.HasList ? ToWire(list) : new int[0]));
             if (phase == Order.AtPostOffice)
             {
+                order.PaymentTold = false;
                 log.Info(Category, "Orders: the " + order.Name + " order is at the post office (" + Count(list) + " box(es)); it can be paid in any game.");
             }
         }
@@ -669,6 +734,7 @@ namespace SummerSync.Unity.World
                         order.PaidHeard = values[0];
                         if (!current.CatchingUp && values[0] > order.PaidSaid)
                         {
+                            order.PaymentTold = true;
                             order.Pay();
                             log.Info(Category, "Orders: the " + order.Name + " order was paid in another game; this game takes its boxes out.");
                         }
@@ -883,6 +949,11 @@ namespace SummerSync.Unity.World
 
             public int PaidHeard { get; set; }
 
+            /// <summary>
+            /// On the host: since the order was last told at the post office, a payment of it has been told or heard (the
+            /// clients' games take its boxes out with it).
+            /// </summary>
+            public bool PaymentTold { get; set; }
 
             public bool TimerOn
             {
@@ -1124,6 +1195,22 @@ namespace SummerSync.Unity.World
                 }
             }
 
+            // The timer's coming to the post office ("Pay") and its taking each box out ("Activate package"), told from the
+            // states themselves: both can pass in a single frame.
+            public void HookTimer(Action atPost, Action takingOut)
+            {
+                if (timer == null || !Prepare(timer) || !TimersHooked.Add(timer.GetInstanceID()))
+                {
+                    return;
+                }
+
+                timer.FsmInject(PayState, atPost, false, 0, false);
+                if (DoorSync.HasState(timer, TakeOutState))
+                {
+                    timer.FsmInject(TakeOutState, takingOut, false, 0, false);
+                }
+            }
+
             // The object a state of the timer switches on: the post office's counter of this order.
             private static GameObject Activated(PlayMakerFSM machine, string stateName)
             {
@@ -1292,6 +1379,7 @@ namespace SummerSync.Unity.World
                 PhaseSaid = -1;
                 ListSaid = null;
                 PaidHeard = -1;
+                PaymentTold = false;
                 PostPending = false;
             }
         }

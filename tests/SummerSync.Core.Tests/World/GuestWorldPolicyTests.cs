@@ -96,6 +96,34 @@ public class GuestWorldPolicyTests
     }
 
     [Fact]
+    public void While_the_link_to_the_host_is_being_made_the_menu_offers_nothing()
+    {
+        // In the host's lobby, not connected yet: "Continue" would load this player's own world.
+        GuestWorldDecision own = GuestWorldPolicy.Joining(true, SaveFolder.Own, 0);
+        Assert.Equal(SaveFolder.Own, own.Folder);
+        Assert.Equal(0UL, own.World);
+        Assert.False(own.Prepare);
+        Assert.Equal(MenuOffer.Wait, own.Menu);
+
+        // A copy of a host's world kept from before stays where it is until the host says which world it has now.
+        GuestWorldDecision copy = GuestWorldPolicy.Joining(true, SaveFolder.Host, 42);
+        Assert.Equal(SaveFolder.Host, copy.Folder);
+        Assert.Equal(42UL, copy.World);
+        Assert.False(copy.Prepare);
+        Assert.Equal(MenuOffer.Wait, copy.Menu);
+    }
+
+    [Fact]
+    public void Connecting_from_the_world_changes_nothing_there()
+    {
+        GuestWorldDecision decision = GuestWorldPolicy.Joining(false, SaveFolder.Own, 0);
+
+        Assert.Equal(SaveFolder.Own, decision.Folder);
+        Assert.False(decision.Prepare);
+        Assert.Equal(MenuOffer.Game, decision.Menu);
+    }
+
+    [Fact]
     public void The_host_and_a_player_alone_keep_their_own_world_and_menu()
     {
         GuestWorldDecision decision = GuestWorldPolicy.Decide(true, false, 0, SaveFolder.Own, 0, false);

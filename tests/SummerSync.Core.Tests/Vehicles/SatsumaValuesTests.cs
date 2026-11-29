@@ -28,7 +28,8 @@ public class SatsumaValuesTests
             { "name": "mechanical wear", "path": "CarSimulation/MechanicalWear", "fsm": "Data", "block": "hold", "state": "Wear 1", "to": "Wait" },
             { "name": "loose parts", "each": "boltChecks", "fsm": "BoltCheck", "block": "weights", "state": "Chance", "events": ["BREAK"] },
             { "name": "tyre wear FL", "path": "FL/AckerFL/wheelFL", "fsm": "Condition", "block": "force", "variable": "WearRatio", "value": 1000000000 },
-            { "name": "misfires", "path": "CarSimulation/Engine/Combustion", "fsm": "Cylinders", "block": "none" }
+            { "name": "misfires", "path": "CarSimulation/Engine/Combustion", "fsm": "Cylinders", "block": "none" },
+            { "name": "wheel FL breaking off", "fsm": "Condition", "path": "FL/AckerFL/wheelFL", "follow": { "variable": "ThisTire", "fsm": "Use" }, "block": "hold", "state": "Break off", "to": "Wait" }
           ],
           "outcomes": [
             { "code": "puncture", "entry": "Wheels/FL", "path": "FL/AckerFL/wheelFL", "fsm": "Condition", "from": "State 1",
@@ -129,11 +130,13 @@ public class SatsumaValuesTests
     {
         SatsumaValues book = SatsumaValues.Parse(Small);
 
-        Assert.Equal(new[] { ChanceBlock.Pause, ChanceBlock.Hold, ChanceBlock.Weights, ChanceBlock.Force, ChanceBlock.None },
+        Assert.Equal(new[] { ChanceBlock.Pause, ChanceBlock.Hold, ChanceBlock.Weights, ChanceBlock.Force, ChanceBlock.None, ChanceBlock.Hold },
             book.Chances.Select(c => c.Block));
         CarChance hold = book.Chances[1];
         Assert.Equal("Wear 1", hold.State);
         Assert.Equal("Wait", hold.To);
+        Assert.Null(hold.FollowVariable);
+        Assert.Null(hold.FollowMachine);
         CarChance loose = book.Chances[2];
         Assert.True(loose.EachBoltCheck);
         Assert.Null(loose.Place);
@@ -141,6 +144,15 @@ public class SatsumaValuesTests
         CarChance force = book.Chances[3];
         Assert.Equal("WearRatio", force.Variable);
         Assert.Equal(1e9f, force.Value);
+
+        // The machine that decides is the one of the object a variable of the place's machine holds: the wheel on the hub.
+        CarChance wheel = book.Chances[5];
+        Assert.Equal("FL/AckerFL/wheelFL", wheel.Place.Text);
+        Assert.Equal("Condition", wheel.Machine);
+        Assert.Equal("ThisTire", wheel.FollowVariable);
+        Assert.Equal("Use", wheel.FollowMachine);
+        Assert.Equal("Break off", wheel.State);
+        Assert.Equal("Wait", wheel.To);
 
         CarOutcomeWatch puncture = Assert.Single(book.Outcomes);
         Assert.Equal(SatsumaValues.OutcomePuncture, puncture.Code);
@@ -233,6 +245,10 @@ public class SatsumaValuesTests
     [InlineData("\"radius\": \"SettingTireRadius\"", "\"radius\": \"\"", "radius variable")]
     [InlineData("\"event\": \"FIXED\",", "\"event\": \"FIXED\", \"after\": 2,", "unknown field \"after\"")]
     [InlineData("\"path\": \"FL/AckerFL/wheelFL\", \"fsm\": \"Condition\", \"follow\"", "\"path\": \"wheel:Use\", \"fsm\": \"Condition\", \"follow\"", "below any wheel")]
+    [InlineData("\"fsm\": \"Use\" }, \"block\"", "\"fsm\": \"\" }, \"block\"", "follows nothing")]
+    [InlineData("\"fsm\": \"Use\" }, \"block\"", "\"fsm\": \"Use\", \"via\": 1 }, \"block\"", "unknown field \"via\"")]
+    [InlineData("\"block\": \"hold\", \"state\": \"Break off\", \"to\": \"Wait\"", "\"block\": \"none\"", "nothing to follow")]
+    [InlineData("\"each\": \"boltChecks\", \"fsm\": \"BoltCheck\",", "\"each\": \"boltChecks\", \"fsm\": \"BoltCheck\", \"follow\": { \"variable\": \"Part\", \"fsm\": \"Use\" },", "follows nothing there")]
     public void A_broken_book_is_refused_with_what_is_wrong(string from, string to, string expected)
     {
         Assert.Contains(from, Small);
@@ -333,6 +349,20 @@ public class SatsumaValuesTests
         CarChance loose = Assert.Single(book.Chances, c => c.EachBoltCheck);
         Assert.Equal("Chance", loose.State);
         Assert.Equal(ChanceBlock.Hold, Assert.Single(book.Chances, c => c.Name == "mechanical wear").Block);
+
+        // A wheel breaks itself off in its "Use" (level file: "Bolts OFF" over 5 on the global SpeedKMH, "Chance" over 33):
+        // that machine is the one of the wheel each hub's "Condition" holds, and it is sent from "Break off" to "Wait".
+        CarChance[] wheels = book.Chances.Where(c => c.FollowVariable != null).ToArray();
+        Assert.Equal(new[] { "FL/AckerFL/wheelFL", "FR/AckerFR/wheelFR", "RL/wheelRL", "RR/wheelRR" }, wheels.Select(c => c.Place.Text));
+        Assert.All(wheels, c =>
+        {
+            Assert.Equal("Condition", c.Machine);
+            Assert.Equal("ThisTire", c.FollowVariable);
+            Assert.Equal("Use", c.FollowMachine);
+            Assert.Equal(ChanceBlock.Hold, c.Block);
+            Assert.Equal("Break off", c.State);
+            Assert.Equal("Wait", c.To);
+        });
     }
 
     [Fact]

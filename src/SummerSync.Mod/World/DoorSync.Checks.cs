@@ -37,8 +37,22 @@ namespace SummerSync.Unity.World
                     continue;
                 }
 
-                entries.Add(new CheckEntry(ChecksumReplication.KeyOf(door.Name), door.Open.Value ? 1UL : 0UL));
+                entries.Add(new CheckEntry(ChecksumReplication.KeyOf(door.Name), Shown(door) ? 1UL : 0UL));
             }
+        }
+
+        // What this game shows of a door, or will show: one that someone else moved while the game had it switched off far
+        // away (a shop's, the repair shop's) keeps what it showed until the game switches it on again, and is then shown
+        // moving (Watch). Until then it counts as what it is waiting for: taken as a difference, it was said again every
+        // round, the host's word sent again did nothing, and it stayed so for as long as this player stayed away.
+        private static bool Shown(Door door)
+        {
+            if (door.Following && !(door.Machine.enabled && door.Machine.gameObject.activeInHierarchy))
+            {
+                return door.Wanted;
+            }
+
+            return door.Open.Value;
         }
 
         // A client: the doors shown otherwise than the session says go there.
