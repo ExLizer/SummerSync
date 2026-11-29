@@ -66,6 +66,10 @@ namespace SummerSync.Unity
         private bool pubFailed;
         private WindowSync windows;
         private bool windowsFailed;
+        private FishTrapSync fishTrap;
+        private bool fishTrapFailed;
+        private PresentSync present;
+        private bool presentFailed;
         private WoodSync wood;
         private bool woodFailed;
         private StoveSync stove;
@@ -709,6 +713,8 @@ namespace SummerSync.Unity
             lottery = new LotterySync(ModRuntime.Log, ModRuntime.Network.Manager);
             pub = new PubSync(ModRuntime.Log, ModRuntime.Network.Manager, objects);
             windows = new WindowSync(ModRuntime.Log, ModRuntime.Network.Manager);
+            fishTrap = new FishTrapSync(ModRuntime.Log, ModRuntime.Network.Manager);
+            present = new PresentSync(ModRuntime.Log, ModRuntime.Network.Manager, objects);
             wood = new WoodSync(ModRuntime.Log, ModRuntime.Network.Manager, objects);
             stove = new StoveSync(ModRuntime.Log, ModRuntime.Network.Manager);
             carFire = new CarFireSync(ModRuntime.Log, ModRuntime.Network.Manager);
@@ -1490,6 +1496,42 @@ namespace SummerSync.Unity
                 }
             }
             FrameMeter.Mark("windows.LateUpdate");
+
+            if (!fishTrapFailed)
+            {
+                try
+                {
+                    fishTrap.LateUpdate(ModRuntime.Network.Now, localPlayer);
+                }
+                catch (Exception exception)
+                {
+                    fishTrapFailed = true;
+                    ModRuntime.Log.Error(LogCategory.Fsm, "Sharing the fish trap failed; each game catches its own fish until the main menu loads again. " + exception);
+                    try
+                    {
+                        fishTrap.Release();
+                    }
+                    catch (Exception)
+                    {
+                        // Whatever broke may break the clean-up too.
+                    }
+                }
+            }
+            FrameMeter.Mark("fishTrap.LateUpdate");
+
+            if (!presentFailed && !objectsFailed)
+            {
+                try
+                {
+                    present.LateUpdate(ModRuntime.Network.Now, localPlayer);
+                }
+                catch (Exception exception)
+                {
+                    presentFailed = true;
+                    ModRuntime.Log.Error(LogCategory.Fsm, "Sharing the holiday present failed; opened in one game, it stays shut in the others until the main menu loads again. " + exception);
+                }
+            }
+            FrameMeter.Mark("present.LateUpdate");
 
             if (!woodFailed && !objectsFailed)
             {

@@ -133,6 +133,11 @@ namespace SummerSync.Unity.World
                 {
                     made++;
                 }
+                else if (spawns.MadeHere(thing.Key))
+                {
+                    // Made here a moment ago because the host's game had just made it: it pairs once the loose things find it.
+                    log.Info(Category, "Join: '" + thing.Name + "' (" + thing.Key + ") of the host's world is made here already, as the host's game made it; it pairs when it is found.");
+                }
                 else
                 {
                     log.Warning(Category, "Join: '" + thing.Name + "' (" + thing.Key + ") of the host's world could not be made here; it stays only there.");

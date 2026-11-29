@@ -41,6 +41,13 @@ namespace SummerSync.Unity.Objects
         private const string ContentsPrefix = "FluidTrigger:";
         private const string FluidPrefix = "Fluid";
 
+        // A bottle's "Use" (in the game on 2026-11-29: brake fluid, motor oil, coolant, two-stroke): "Load 3" goes to "State 4"
+        // with "Fluid" under 0.02, and "State 4" empties it.
+        private const string EmptyCheckState = "Load 3";
+        private const string EmptiedState = "State 4";
+        private const float EmptyBelow = 0.02f;
+        private const string EmptyEvent = "SUMMERSYNC EMPTIED";
+
         // Numbers the game changes by itself, on every machine, all the time: not news. Told as news, each game tells its
         // own every second and writes the other's over it, and with them what a player changed: the kilju bucket brews in
         // every game (its "Use" counts "Time", adds "Vinegar" with the lid off and works out the rest from them each loop;
@@ -210,6 +217,7 @@ namespace SummerSync.Unity.Objects
 
             ShowCup(item, use);
             ShowBerries(item, use);
+            bool emptied = contents != null && EmptyLikeTheOther(item, use, news.Values);
             if (!string.IsNullOrEmpty(news.Name) && thing.name != news.Name)
             {
                 thing.name = news.Name;
@@ -234,7 +242,61 @@ namespace SummerSync.Unity.Objects
             log.Info(
                 LogCategory.Authority,
                 "'" + nameBefore + "' changed in another game" + (nameBefore != thing.name ? ", now '" + thing.name + "'" : string.Empty)
-                + (taken > 0 ? ", " + taken + " bottle(s) taken out" : string.Empty) + ": " + Describe(news.Values) + ".");
+                + (taken > 0 ? ", " + taken + " bottle(s) taken out" : string.Empty) + (emptied ? ", emptied here the game's way" : string.Empty)
+                + ": " + Describe(news.Values) + ".");
+        }
+
+        // A bottle (brake fluid, motor oil, coolant, two-stroke) emptied in the other game: there its "Use" saw it empty and went to
+        // "State 4", which renames it "empty(itemx)" and destroys the child that held the fluid, so its news says no fluid at all.
+        // Its copy here kept that child, and what it held, for good: the checksums told it again every 20 s, and there was nothing
+        // here to write it to (a session of 2026-11-29). Here the same state of the game does the same, through the check that
+        // leads to it ("Load 3": under 0.02, "State 4"), once the other game's "Fluid" is written.
+        private bool EmptyLikeTheOther(Tracked item, PlayMakerFSM use, IList<ItemValue> values)
+        {
+            if (use == null || !World.DoorSync.HasState(use, EmptyCheckState) || !World.DoorSync.HasState(use, EmptiedState))
+            {
+                return false;
+            }
+
+            bool fluidSaid = false;
+            for (int i = 0; i < values.Count; i++)
+            {
+                if (values[i].Name.StartsWith(ContentsPrefix, System.StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                if (values[i].Name == FluidPrefix && values[i].Kind == ItemWire.KindFloat)
+                {
+                    if (values[i].Number >= EmptyBelow)
+                    {
+                        return false;
+                    }
+
+                    fluidSaid = true;
+                }
+            }
+
+            if (!fluidSaid)
+            {
+                return false;
+            }
+
+            if (!World.DoorSync.HasGlobalTransition(use, EmptyEvent))
+            {
+                MSCLoader.PlayMakerExtensions.AddGlobalTransition(use, EmptyEvent, EmptyCheckState);
+            }
+
+            use.SendEvent(EmptyEvent);
+            if (use.ActiveStateName != EmptiedState)
+            {
+                return false;
+            }
+
+            // Destroyed at the end of the frame: from now on this copy holds no fluid, as the other.
+            item.Contents = null;
+            item.ContentsSearched = true;
+            return true;
         }
 
         // What this machine's game did to the things it simulates, told.

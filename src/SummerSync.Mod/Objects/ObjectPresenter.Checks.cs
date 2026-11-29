@@ -103,8 +103,10 @@ namespace SummerSync.Unity.Objects
             {
                 Tracked item = tracked[i];
 
-                // Unity's null check is also true for a destroyed object.
-                if (!item.Shared.HasId || item.Body == null || item.Transform == null)
+                // Unity's null check is also true for a destroyed object. A copy put away because the host's world no longer has
+                // the thing (the gift money taken there) holds nothing the host could compare: counted, it kept the summary from
+                // ever matching, and the entries were asked for every round.
+                if (!item.Shared.HasId || item.Body == null || item.Transform == null || item.Hidden)
                 {
                     continue;
                 }
@@ -145,9 +147,50 @@ namespace SummerSync.Unity.Objects
                 if (item != null && item.Transform != null && ReadItem(item, itemValues, true) != null)
                 {
                     items.TellStateTo(player, item.Shared.Id, item.Transform.gameObject.name, itemValues);
+                    if (k < ContentsNamed)
+                    {
+                        log.Info(LogCategory.Authority, "What things hold: object " + item.Shared.Id + " is told again to player " + player + " as this game has it: " + CheckText(item) + ".");
+                    }
                 }
             }
         }
+
+        // A client: what the things the check found different are here, named (the check says only their numbers), so that a
+        // difference that does not go away can be told from the log of both games.
+        private void NameContents(IList<ulong> keys)
+        {
+            for (int k = 0; k < keys.Count && k < ContentsNamed; k++)
+            {
+                Tracked item = FindTracked((ushort)keys[k]);
+                string here = item == null || item.Transform == null ? null : CheckText(item);
+                log.Info(LogCategory.Authority, "What things hold: object " + keys[k] + " differs from the host's; here it is " + (here ?? "not to be read") + ".");
+            }
+        }
+
+        // What the check compares of a thing, as text: what it holds, and the numbers compared in steps, as the steps.
+        private string CheckText(Tracked item)
+        {
+            string text = ReadItem(item, null);
+            if (text == null)
+            {
+                return null;
+            }
+
+            PlayMakerFSM use = UseOf(item);
+            for (int s = 0; use != null && s < SteppedNames.Length; s++)
+            {
+                HutongGames.PlayMaker.FsmFloat stepped = use.FsmVariables.FindFsmFloat(SteppedNames[s]);
+                if (stepped != null)
+                {
+                    text += "|" + SteppedNames[s] + "=" + stepped.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " (step " + Mathf.RoundToInt(stepped.Value / SteppedBy[s]) + ")";
+                }
+            }
+
+            return text;
+        }
+
+        // The most entries named in the log each time.
+        private const int ContentsNamed = 3;
 
         private sealed class PlacesSection : ICheckSection
         {
@@ -263,6 +306,7 @@ namespace SummerSync.Unity.Objects
 
             public void FixHere(IList<ulong> different, IList<ulong> onlyHost, IList<ulong> onlyHere)
             {
+                presenter.NameContents(different);
             }
 
             public void FixFor(byte player, IList<ulong> keys)

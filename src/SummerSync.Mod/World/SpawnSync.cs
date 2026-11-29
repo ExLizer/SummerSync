@@ -26,6 +26,10 @@ namespace SummerSync.Unity.World
     /// the save says, one by one, and only then reaches that state. The things that come out of a shopping bag
     /// are made where the bag is, the one in the game object "ShoppingBagSpawn".
     ///
+    /// Two more are made the same way somewhere else (<see cref="OtherMakers"/>): the fish trap's, which makes a pike
+    /// each time a player takes a fish out of the trap, and the repair shop's bottles of booze, whose number the holiday
+    /// present's bottle takes too (docs/GAME_NOTES.md, "La trampa de peces y el regalo").
+    ///
     /// A shopping bag ("shoppingbagx" and its number) holds what was bought in two lists of numbers,
     /// "PlayMakerArrayListProxy" components called "Items" and "Spraycans"; the till fills them a few frames
     /// after the bag is made, and opening it takes from them.
@@ -48,6 +52,19 @@ namespace SummerSync.Unity.World
     internal sealed class SpawnSync
     {
         private const string SpawnerRoot = "Spawner";
+
+        // The numbered makers that are not under "Spawner" (decoded level of 2026-10-18): what each is called here (its path
+        // in a new world, the same in every game), its machine, and where it may be now, from the scene's top. The fish
+        // trap is a loose thing players carry, under "ITEMS" until a hand lets go of it at the top of the scene; its maker
+        // makes "pikex" and a number when "PickFish" takes a fish out ("Bool test", SPAWNITEM). The repair shop's makes
+        // "booze" and a number for the job that pays in bottles, and the holiday present's bottle ("Parts/Booze :: Create",
+        // which makes one as soon as the present is opened) takes its number from it and gives it back one more.
+        private static readonly string[][] OtherMakers =
+        {
+            new[] { "ITEMS/fish trap(itemx)/Spawn", "Fish", "/ITEMS/fish trap(itemx)/Spawn", "/fish trap(itemx)/Spawn" },
+            new[] { "REPAIRSHOP/BoozeJob", "Create", "/REPAIRSHOP/BoozeJob" },
+        };
+
         private const string CountVariable = "ObjectNumberInt";
         private const string PrefixVariable = "ObjectCreateName";
         private const string MadeVariable = "New";
@@ -95,6 +112,11 @@ namespace SummerSync.Unity.World
         private bool found;
         private bool searchReported;
         private int settledCount;
+        private bool allSettled;
+        private bool settledSaid;
+        private int othersMissing;
+        private double nextOthers;
+        private readonly HashSet<string> othersReported = new HashSet<string>();
 
         public SpawnSync(Logger log, NetworkManager manager, ObjectPresenter objects)
         {
@@ -163,6 +185,10 @@ namespace SummerSync.Unity.World
                 found = false;
                 searchReported = false;
                 settledCount = 0;
+                allSettled = false;
+                settledSaid = false;
+                othersMissing = 0;
+                othersReported.Clear();
                 nextSearch = now;
                 nextContents = now;
             }
@@ -181,6 +207,12 @@ namespace SummerSync.Unity.World
             if (!found)
             {
                 return;
+            }
+
+            if (othersMissing > 0 && now >= nextOthers)
+            {
+                nextOthers = now + SearchInterval;
+                FindOthers();
             }
 
             Settle();
@@ -238,12 +270,68 @@ namespace SummerSync.Unity.World
                     LogCategory.Fsm,
                     "Makers: " + spawners.Count + " of the game's numbered makers found under '" + SpawnerRoot + "'"
                     + (unusual > 0 ? ", " + unusual + " of them not made the usual way, left alone" : string.Empty) + ".");
+                othersMissing = OtherMakers.Length;
+                nextOthers = now + SearchInterval;
+                FindOthers();
             }
             else if (!searchReported)
             {
                 searchReported = true;
                 log.Warning(LogCategory.Fsm, "The game's makers were not found as this build expects them (state machines with '" + CountVariable + "' under '" + SpawnerRoot + "'): what is bought appears only for whoever bought it.");
             }
+        }
+
+        // The makers outside "Spawner", wherever each is now; looked for again while one is missing (the fish trap of a world
+        // whose ITEMS are not there yet). Each is known by its own path, not by where it hangs now.
+        private void FindOthers()
+        {
+            int missing = 0;
+            for (int m = 0; m < OtherMakers.Length; m++)
+            {
+                string[] other = OtherMakers[m];
+                string key = other[0] + " :: " + other[1];
+                if (byKey.ContainsKey(key))
+                {
+                    continue;
+                }
+
+                PlayMakerFSM machine = null;
+                for (int p = 2; p < other.Length && machine == null; p++)
+                {
+                    GameObject at = GameObject.Find(other[p]);
+                    machine = at == null ? null : DoorSync.FindMachine(at.transform, other[1]);
+                }
+
+                Spawner spawner = machine == null ? null : Describe(other[0], machine);
+                if (spawner == null || spawner.WaitState == null)
+                {
+                    missing++;
+                    if (machine != null && othersReported.Add(key))
+                    {
+                        log.Warning(LogCategory.Fsm, "Makers: '" + key + "' is not the maker this build expects; what it makes stays in this game.");
+                    }
+
+                    continue;
+                }
+
+                spawners.Add(spawner);
+                byKey[spawner.Key] = spawner;
+                allSettled = false;
+                log.Info(LogCategory.Fsm, "Makers: '" + spawner.Key + "' found at '" + PathOf(machine.transform) + "' ('" + spawner.Prefix.Value + "' and a number, now " + spawner.Count.Value + ").");
+            }
+
+            othersMissing = missing;
+        }
+
+        private static string PathOf(Transform at)
+        {
+            string path = at.name;
+            for (Transform up = at.parent; up != null; up = up.parent)
+            {
+                path = up.name + "/" + path;
+            }
+
+            return path;
         }
 
         // A state machine that makes numbered things, or null if this one does not.
@@ -303,7 +391,7 @@ namespace SummerSync.Unity.World
         // made, not something loaded.
         private void Settle()
         {
-            if (settledCount == spawners.Count)
+            if (allSettled)
             {
                 return;
             }
@@ -327,12 +415,23 @@ namespace SummerSync.Unity.World
                         Discover(made);
                     }
                 }
+
+                // One found after the others (a maker outside "Spawner"): its number is the host's to say too.
+                if (countsTold)
+                {
+                    TellCount(spawner);
+                }
             }
 
-            if (settledCount == spawners.Count || settledCount == CountUsual())
+            if (settledCount >= CountUsual())
             {
-                settledCount = spawners.Count;
-                log.Info(LogCategory.Fsm, "Makers: the save's things are all made; " + containerList.Count + " of them hold lists (shopping bags).");
+                allSettled = true;
+                if (!settledSaid)
+                {
+                    settledSaid = true;
+                    log.Info(LogCategory.Fsm, "Makers: the save's things are all made; " + containerList.Count + " of them hold lists (shopping bags).");
+                }
+
                 TellCounts();
             }
         }
@@ -461,6 +560,17 @@ namespace SummerSync.Unity.World
 
             MakeHere(spawner, new SpawnEvent { Spawner = spawner.Key, Number = number, Pose = pose, Near = string.Empty, Player = Protocol.HostPlayerId });
             return spawner.Count.Value == number;
+        }
+
+        /// <summary>
+        /// Whether this game's maker of that key has made it already: in the first moments of a world that joins, what the host's
+        /// game makes then comes as news too, and is made here by it before the join looks.
+        /// </summary>
+        public bool MadeHere(string key)
+        {
+            Spawner spawner;
+            int number;
+            return found && SpawnerOf(key, out spawner, out number) && spawner.Settled && number <= spawner.Count.Value;
         }
 
         /// <summary>Whether a maker here makes things with keys like this one ("beercase" and a number), and which.</summary>
@@ -609,6 +719,14 @@ namespace SummerSync.Unity.World
         private void MakeHere(Spawner spawner, SpawnEvent spawn)
         {
             string name = spawner.Prefix.Value + spawn.Number;
+
+            // Unity's null check is also true for a destroyed component.
+            if (spawner.Fsm == null)
+            {
+                log.Warning(LogCategory.Fsm, "Makers: player " + spawn.Player + "'s game made '" + name + "', and this game's '" + spawner.Key + "' is gone: not made here.");
+                return;
+            }
+
             int had = spawner.Count.Value;
             if (had >= spawn.Number)
             {
@@ -975,7 +1093,7 @@ namespace SummerSync.Unity.World
 
         private bool CheckReady
         {
-            get { return current != null && found && settledCount == spawners.Count; }
+            get { return current != null && found && allSettled; }
         }
 
         private void ReadCheck(List<CheckEntry> entries)
