@@ -52,14 +52,14 @@ public class GuestWorldPolicyTests
     public void Another_of_the_hosts_worlds_being_fetched_takes_away_the_one_here()
     {
         // The host chose another world in the main menu's "HOST": the copy here is not a save of it.
-        GuestWorldDecision decision = GuestWorldPolicy.Decide(true, true, 0, SaveFolder.Host, 42, false, false);
+        GuestWorldDecision decision = GuestWorldPolicy.Decide(true, true, 0, SaveFolder.Host, 42, false);
 
         Assert.Equal(SaveFolder.Own, decision.Folder);
         Assert.Equal(0UL, decision.World);
         Assert.Equal(MenuOffer.Wait, decision.Menu);
 
         // Once it is here, it is the one used, copied fresh.
-        GuestWorldDecision ready = GuestWorldPolicy.Decide(true, true, 77, SaveFolder.Own, 0, false, false);
+        GuestWorldDecision ready = GuestWorldPolicy.Decide(true, true, 77, SaveFolder.Own, 0, false);
         Assert.Equal(SaveFolder.Host, ready.Folder);
         Assert.Equal(77UL, ready.World);
         Assert.True(ready.Prepare);
@@ -67,15 +67,19 @@ public class GuestWorldPolicyTests
     }
 
     [Fact]
-    public void A_world_being_fetched_does_not_take_away_the_one_that_is_ready()
+    public void A_world_being_fetched_takes_away_the_copy_that_was_ready()
     {
-        // The host saved again: the new one is on its way, the old one is still here and in use.
+        // The host saved again: the new one is on its way, and the guest waits for it rather than go into the old one.
         GuestWorldDecision decision = GuestWorldPolicy.Decide(true, true, 0, SaveFolder.Host, 42, false);
 
-        Assert.Equal(SaveFolder.Host, decision.Folder);
-        Assert.Equal(42UL, decision.World);
-        Assert.False(decision.Prepare);
-        Assert.Equal(MenuOffer.Host, decision.Menu);
+        Assert.Equal(SaveFolder.Own, decision.Folder);
+        Assert.Equal(MenuOffer.Wait, decision.Menu);
+
+        GuestWorldDecision here = GuestWorldPolicy.Decide(true, true, 43, SaveFolder.Own, 0, false);
+        Assert.Equal(SaveFolder.Host, here.Folder);
+        Assert.Equal(43UL, here.World);
+        Assert.True(here.Prepare);
+        Assert.Equal(MenuOffer.Host, here.Menu);
     }
 
     [Fact]
@@ -93,6 +97,23 @@ public class GuestWorldPolicyTests
         Assert.True(GuestWorldPolicy.Decide(true, true, 43, SaveFolder.Host, 42, false).Prepare);
         Assert.True(GuestWorldPolicy.Decide(true, true, 42, SaveFolder.Host, 42, true).Prepare);
         Assert.False(GuestWorldPolicy.Decide(true, true, 42, SaveFolder.Host, 42, false).Prepare);
+    }
+
+    [Fact]
+    public void A_save_made_while_a_guest_is_in_the_world_is_the_one_copied_when_it_goes_in_again()
+    {
+        // The host saved at a toilet in the session (R-FZYRPW): the newer save (77) comes while the guest plays its copy of
+        // 42. Nothing changes in the world; back in the menu and connected again, the newer one is copied fresh.
+        GuestWorldDecision playing = GuestWorldPolicy.Decide(false, true, 77, SaveFolder.Host, 42, true);
+        Assert.Equal(SaveFolder.Host, playing.Folder);
+        Assert.Equal(42UL, playing.World);
+        Assert.False(playing.Prepare);
+
+        GuestWorldDecision back = GuestWorldPolicy.Decide(true, true, 77, SaveFolder.Own, 0, false);
+        Assert.Equal(SaveFolder.Host, back.Folder);
+        Assert.Equal(77UL, back.World);
+        Assert.True(back.Prepare);
+        Assert.Equal(MenuOffer.Host, back.Menu);
     }
 
     [Fact]

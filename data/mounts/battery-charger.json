@@ -3,6 +3,7 @@
   "name": "battery-charger",
   "part": "battery(Clone)",
   "onto": "/YARD/Building/Garage/BatteryCharger/Clamps",
+  "ontoVariable": "Clamps",
   "mount": {
     "path": "/YARD/Building/Garage/BatteryCharger/TriggerCharger",
     "fsm": "Assembly",

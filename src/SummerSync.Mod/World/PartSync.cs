@@ -271,6 +271,7 @@ namespace SummerSync.Unity.World
 
             Loosen(now);
             NoteHeld(now);
+            WatchReach(now);
         }
 
         private const double HeldRecentlySeconds = 2.0;
@@ -370,6 +371,10 @@ namespace SummerSync.Unity.World
             handed.Clear();
             mismatchSaid = false;
             carMissingSaid = false;
+            handPivot = null;
+            reachThing = null;
+            reachSlot = -1;
+            reachLines = 0;
             for (int i = 0; i < hubs.Length; i++)
             {
                 hubs[i] = null;

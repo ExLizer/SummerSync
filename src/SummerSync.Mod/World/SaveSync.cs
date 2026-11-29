@@ -35,8 +35,9 @@ namespace SummerSync.Unity.World
     /// In a session the toilets' button says "SAVE GAME". Pressed on the host, the host's world is saved where it is
     /// (<see cref="WorldSaver"/>) and the button waits again; pressed on a guest, the guest asks the host (the tally
     /// "save/request/(player)", a number that goes up), and the host saves the same way: the world is the host's, and a guest's
-    /// copy is never saved. When it is written the host says so (the tally "save/done") and everyone sees it. Without a session
-    /// the button is the game's: save and quit to the menu.
+    /// copy is never saved. When it is written the host says so (the tally "save/done") and everyone sees it, and offers that
+    /// save to whoever goes into its world from then on (<see cref="HostWorld.SavedHere"/>). Without a session the button is the
+    /// game's: save and quit to the menu.
     /// </summary>
     internal sealed class SaveSync
     {
@@ -319,6 +320,9 @@ namespace SummerSync.Unity.World
         private void Saved(WorldSaver.Report report)
         {
             saves++;
+
+            // On the host, that save is the world whoever goes into it gets from now on, also with errors: it is what is on disk.
+            HostWorld.SavedHere();
             if (report.Errors == 0)
             {
                 Notify("World saved.", "Partida guardada.");

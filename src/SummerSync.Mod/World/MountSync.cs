@@ -170,19 +170,20 @@ namespace SummerSync.Unity.World
             for (int i = 0; i < catalog.Length; i++)
             {
                 MountDefinition definition = catalog[i];
-                Transform place = Scene(definition.Into ?? definition.Onto);
-                if (place == null)
+                Transform home = definition.Onto != null ? Scene(definition.Home) : null;
+                Transform place = definition.Onto != null ? Onto(definition) : Scene(definition.Into);
+                if (place == null || (definition.Onto != null && home == null))
                 {
                     missing.Add(definition.Name);
                     continue;
                 }
 
-                var mount = new Mount { Definition = definition, Place = place, Home = definition.Onto != null ? place.parent : null };
+                var mount = new Mount { Definition = definition, Place = place, Home = home };
                 GameObject thing;
                 mount.Known = Mounted(mount, out thing);
                 mount.KnownId = mount.Known ? objects.IdOf(thing) : (ushort)0;
                 mounts.Add(mount);
-                names.Add(definition.Name);
+                names.Add(definition.Name + (mount.Known ? " (holding " + Describe(thing, mount.KnownId) + ")" : string.Empty));
 
                 // What the host's game has is the session's from the start (it may have changed since the save the guests
                 // loaded), all of it: what the session remembers may be of an earlier world. A thing mounted since the
@@ -297,6 +298,15 @@ namespace SummerSync.Unity.World
 
             if (mounted == mount.Known && id == mount.KnownId)
             {
+                return;
+            }
+
+            if (mounted && mount.Known && mount.KnownId == 0 && manager.Mode != NetworkMode.Host)
+            {
+                // What this world loaded with gets its shared number only now (it was not paired yet when the mounts were
+                // bound): nothing was done here. Told, a guest's world loaded from an older save of the host's (a battery on
+                // the charger that the host has taken off since) would put that back over what the host has.
+                mount.KnownId = id;
                 return;
             }
 
@@ -473,6 +483,25 @@ namespace SummerSync.Unity.World
             }
 
             return false;
+        }
+
+        // What the game puts onto the thing: at its path while it is on nothing, or wherever the mount's machine has it. A world
+        // loaded with a battery on the charger has the clamps on that battery from the first frames (its "Use" sends the
+        // charger "PLACEBATT" as it loads, and "Init" hangs them from it): the path alone found nothing there, and the charger
+        // was each game's own for the whole session (a session of 2026-11-29).
+        private static Transform Onto(MountDefinition definition)
+        {
+            Transform place = Scene(definition.Onto);
+            if (place != null || definition.OntoVariable == null)
+            {
+                return place;
+            }
+
+            PlayMakerFSM machine = Machine(definition.Mount, null);
+            FsmGameObject variable = machine == null ? null : machine.FsmVariables.FindFsmGameObject(definition.OntoVariable);
+
+            // Unity's null check is also true for a destroyed object.
+            return variable == null || variable.Value == null ? null : variable.Value.transform;
         }
 
         // The machine of a step: on the object of its path, or on the thing itself.

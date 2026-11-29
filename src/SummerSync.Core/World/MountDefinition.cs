@@ -59,6 +59,19 @@ namespace SummerSync.Core.World
         /// </summary>
         public string Onto { get; private set; }
 
+        /// <summary>
+        /// Where what goes onto the thing hangs while it is on nothing: <see cref="Onto"/> without its last name (the charger, for
+        /// its clamps). Null with <see cref="Into"/>.
+        /// </summary>
+        public string Home { get; private set; }
+
+        /// <summary>
+        /// An object variable of the mount step's machine that holds what goes onto the thing, or null. With it, that is found
+        /// wherever it hangs: a world loaded with a battery on the charger has the clamps on that battery, not at
+        /// <see cref="Onto"/>.
+        /// </summary>
+        public string OntoVariable { get; private set; }
+
         public MountStep Mount { get; private set; }
 
         /// <summary>How it comes off; null when the game takes it off by itself (the charger, once the battery is moved).</summary>
@@ -106,7 +119,34 @@ namespace SummerSync.Core.World
             definition.Unmount = file.ContainsKey("unmount") && file["unmount"] != null
                 ? ParseStep(JsonReader.Object(file["unmount"], what + "'s \"unmount\""), what + "'s \"unmount\"")
                 : null;
+            if (definition.Onto != null)
+            {
+                definition.Home = ParentPath(definition.Onto);
+                if (definition.Home == null)
+                {
+                    throw new FormatException(what + " puts '" + definition.Onto + "' onto the thing: that has to hang from something in the scene ('/…/name').");
+                }
+            }
+
+            definition.OntoVariable = Optional(file, "ontoVariable", what);
+            if (definition.OntoVariable != null && (definition.Onto == null || definition.Mount.Path == null))
+            {
+                throw new FormatException(what + " says \"ontoVariable\": that is for \"onto\", with a mount step on an object of its own (a \"path\").");
+            }
+
             return definition;
+        }
+
+        /// <summary>A scene path without its last name: "/a/b/c" is "/a/b". Null when nothing is left above the name.</summary>
+        public static string ParentPath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return null;
+            }
+
+            int slash = path.LastIndexOf('/');
+            return slash <= 1 ? null : path.Substring(0, slash);
         }
 
         private static MountStep ParseStep(Dictionary<string, object> item, string what)

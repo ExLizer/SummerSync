@@ -24,10 +24,13 @@ namespace SummerSync.Unity.World
     /// ("Interface/Buttons", machine "Check Save"), and "New game" deletes the world files first.
     ///
     /// On the host: the world files in the folder the game uses are read and offered (<see cref="WorldShare"/>),
-    /// again whenever they change while in the menu, which is where saving ends.
+    /// again whenever they change while in the menu, which is where the game's own save ends, and right after the mod
+    /// saves the world where it is (<see cref="SaveSync"/>): whoever goes into the host's world after that gets that save
+    /// (<see cref="WorldRescan"/>). Those already in the world go on in theirs.
     ///
-    /// On a guest: what arrives is kept in a cache in the mod's folder, by hash. In the main menu, once the host's
-    /// world is here, it is copied into a folder of the mod's with the guest's own settings, and the game is
+    /// On a guest: what arrives is kept in a cache in the mod's folder, by hash, also in the world (a save of the host's
+    /// made meanwhile is there for the next time); only the last world that is whole is kept. In the main menu, once the
+    /// host's world is here, it is copied into a folder of the mod's with the guest's own settings, and the game is
     /// pointed at that folder; the guest's own save is never touched. Until it is here, the menu offers neither
     /// "Continue" nor "New game". The folder never changes outside the menu (<see cref="GuestWorldPolicy"/>).
     ///
@@ -40,8 +43,6 @@ namespace SummerSync.Unity.World
         private const string OptionsFile = "options.txt";
         private const string RecheckEvent = "SUMMERSYNC CHECK SAVE";
         private const string ButtonsPath = "Interface/Buttons";
-        private const double ScanSeconds = 2.0;
-        private const double SettleSeconds = 1.5;
         private const double RetrySeconds = 5.0;
         private const double NoticeSeconds = 14.0;
 
@@ -57,6 +58,7 @@ namespace SummerSync.Unity.World
         private static SaveFolder folder = SaveFolder.Own;
         private static ulong folderWorld;
         private static ulong folderKey;
+        private static long folderSavedAt;
         private static bool played;
         private static string originalDataPath;
         private static string ownFolder;
@@ -76,12 +78,8 @@ namespace SummerSync.Unity.World
         private static GameObject newGameButton;
         private static GameObject buttons;
 
-        // Host: what is offered, and the files' sizes and times when it was read.
-        private static WorldShare offeredTo;
-        private static string offeredStamp;
-        private static string seenStamp;
-        private static double seenSince;
-        private static double nextScan;
+        // Host: when the files are read again to be offered (their sizes and times when they were read are kept there).
+        private static readonly WorldRescan Rescan = new WorldRescan();
 
         // Guest: who the host is, for what is shown (null while not known; empty if the session does not say).
         private static string hostName;
@@ -89,6 +87,10 @@ namespace SummerSync.Unity.World
         private static bool wasGuest;
         private static bool wasConnected;
         private static bool wasJoining;
+
+        // Guest: the host's world the cache was last cleared for, and the last of the host's worlds heard of.
+        private static ulong keptFor;
+        private static int heardSerial;
 
         // What is shown on the screen, built when it changes.
         private static string banner;
@@ -214,7 +216,8 @@ namespace SummerSync.Unity.World
             if (current != share)
             {
                 share = current;
-                offeredTo = null;
+                Rescan.Forget();
+                heardSerial = share == null ? 0 : share.ManifestSerial;
                 if (share != null)
                 {
                     share.SetStore(Cache);
@@ -264,13 +267,14 @@ namespace SummerSync.Unity.World
             wasHosting = hosting;
             Guard();
             ulong ready = guest && share.IsReady ? share.Manifest.Id : 0UL;
+            if (guest)
+            {
+                Heard(ready);
+            }
 
-            // The host may have chosen another of its worlds since the copy here was made: then the copy is not a save of it.
-            WorldManifest heard = share == null ? null : share.Manifest;
-            bool sameWorld = heard == null || heard.Key == 0UL || folderKey == 0UL || heard.Key == folderKey;
             GuestWorldDecision decision = joining
                 ? GuestWorldPolicy.Joining(inMenu && levelKnown, folder, folderWorld)
-                : GuestWorldPolicy.Decide(inMenu && levelKnown, guest, ready, folder, folderWorld, played, sameWorld);
+                : GuestWorldPolicy.Decide(inMenu && levelKnown, guest, ready, folder, folderWorld, played);
             if (decision.Folder == SaveFolder.Own && folder == SaveFolder.Host)
             {
                 UseOwn();
@@ -432,52 +436,48 @@ namespace SummerSync.Unity.World
 
         // ---- The host ----
 
+        /// <summary>
+        /// The mod saved this game's world where it is, and it is written (<see cref="SaveSync"/>): a host offers that save
+        /// at once, so that whoever goes into its world from now on gets it, not the one the session began with.
+        /// </summary>
+        public static void SavedHere()
+        {
+            Rescan.Saved(clock);
+        }
+
+        // The game's own save ends in the menu, the mod's in the world (WorldRescan says when to look); a world offered
+        // empty is looked at in the world too: a new one is written by the licence just before the world loads.
         private static void Offer(double now)
         {
-            if (offeredTo == share)
-            {
-                // Saving ends in the menu: only there can the files have changed for a reason. A world offered empty is
-                // looked at in the world too: a new one is written by the licence just before the world loads.
-                bool empty = share.Manifest != null && !share.Manifest.HasWorld;
-                if ((!inMenu && !empty) || now < nextScan)
-                {
-                    return;
-                }
-
-                nextScan = now + ScanSeconds;
-                string stamp = Stamp();
-                if (stamp == offeredStamp)
-                {
-                    return;
-                }
-
-                if (stamp != seenStamp)
-                {
-                    seenStamp = stamp;
-                    seenSince = now;
-                    return;
-                }
-
-                if (now - seenSince < SettleSeconds)
-                {
-                    return;
-                }
-
-                log.Info(LogCategory.Net, "This game's saved world changed on disk: offering it again.");
-            }
-            else if (now < nextScan)
+            bool empty = share.Manifest != null && !share.Manifest.HasWorld;
+            if (!Rescan.Due(now, inMenu, empty))
             {
                 return;
             }
 
-            nextScan = now + ScanSeconds;
+            bool again = Rescan.HasOffered;
+            bool savedHere = Rescan.SavedHere;
+            string stampBefore = Stamp();
+            if (!Rescan.ShouldRead(now, stampBefore))
+            {
+                return;
+            }
+
+            if (again)
+            {
+                log.Info(
+                    LogCategory.Net,
+                    savedHere
+                        ? "This game saved its world where it is: offering that save, which whoever goes into this world from now on gets (who is in it already goes on in theirs)."
+                        : "This game's saved world changed on disk: offering it again.");
+            }
+
             string folderNow = ES2FilenameData.GetPersistentPath();
             try
             {
                 var files = new List<WorldFile>();
                 var bytes = new Dictionary<ulong, byte[]>();
                 long savedAt = 0;
-                string stampBefore = Stamp();
                 for (int i = 0; i < WorldFiles.Names.Length; i++)
                 {
                     string path = Path.Combine(folderNow, WorldFiles.Names[i]);
@@ -503,20 +503,47 @@ namespace SummerSync.Unity.World
 
                 if (Stamp() != stampBefore)
                 {
-                    // Written while it was being read: the next scan reads it again.
-                    seenStamp = null;
+                    // Written while it was being read: the next look reads it again. What is offered meanwhile is the last
+                    // world read whole, served from memory.
+                    Rescan.Torn();
+                    log.Info(LogCategory.Net, "This game's saved world was written while it was being read; it is read again in a moment.");
                     return;
                 }
 
                 Cache.SetOffered(bytes);
                 share.Offer(files, savedAt, SaveWorlds.CurrentKey);
-                offeredTo = share;
-                offeredStamp = stampBefore;
-                seenStamp = stampBefore;
+                Rescan.Offered(stampBefore);
             }
             catch (Exception exception)
             {
                 log.Warning(LogCategory.Net, "This game's saved world could not be read from '" + folderNow + "' (" + exception.Message + "); trying again in a moment.");
+            }
+        }
+
+        // ---- The guest's cache ----
+
+        // A newer world of the host's heard of while this game is in a world, and the cache cleared once a newer one is whole:
+        // the files of the copy being played are in the folder the game uses, not here.
+        private static void Heard(ulong ready)
+        {
+            if (share.ManifestSerial != heardSerial)
+            {
+                heardSerial = share.ManifestSerial;
+                WorldManifest heard = share.Manifest;
+                bool sameWorld = heard == null || heard.Key == 0UL || folderKey == 0UL || heard.Key == folderKey;
+                if (!inMenu && folder == SaveFolder.Host && heard != null && heard.HasWorld && heard.Id != folderWorld && sameWorld && log != null)
+                {
+                    log.Info(
+                        LogCategory.Net,
+                        "The host saved its world again (" + SharedFile.Name(heard.Id) + (heard.SavedAt > 0 ? ", saved " + Saved(heard.SavedAt, false) : string.Empty)
+                        + "): it comes in the background for the next time this game goes into it; this world goes on as it is.");
+                }
+            }
+
+            if (ready != 0UL && ready != keptFor)
+            {
+                keptFor = ready;
+                Cache.KeepOnly(share.Manifest);
             }
         }
 
@@ -579,9 +606,11 @@ namespace SummerSync.Unity.World
                 folder = SaveFolder.Host;
                 folderWorld = world;
                 folderKey = manifest.Key;
+                folderSavedAt = manifest.SavedAt;
                 played = false;
                 guardWarned = false;
                 Cache.KeepOnly(manifest);
+                keptFor = world;
                 log.Info(
                     LogCategory.Net,
                     "The game now reads and writes a copy of the host's world " + SharedFile.Name(world) + " (" + manifest.Files.Length + " file(s), "
@@ -622,6 +651,7 @@ namespace SummerSync.Unity.World
             folder = SaveFolder.Own;
             folderWorld = 0UL;
             folderKey = 0UL;
+            folderSavedAt = 0;
             played = false;
             optionsCopiedIn = null;
         }
@@ -661,9 +691,7 @@ namespace SummerSync.Unity.World
         /// </summary>
         public static void WorldChanged()
         {
-            offeredTo = null;
-            nextScan = 0;
-            seenStamp = null;
+            Rescan.Forget();
             guardWarned = false;
             if (inMenu && FindButtons())
             {
@@ -847,10 +875,12 @@ namespace SummerSync.Unity.World
             {
                 string newer = world != null && world.Id != folderWorld && world.HasWorld && !share.IsReady
                     ? Texts.Pick("\n(A newer one is coming: ", "\n(Llegando una más nueva: ") + Percent(share.Progress) + ")" : string.Empty;
-                bool dated = world != null && world.Id == folderWorld;
+
+                // When the copy that Continue goes into was saved, which is not the newer one on its way.
+                string when = Saved(folderSavedAt, Texts.Spanish);
                 return Texts.Spanish
-                    ? "Conectado a " + name + ". Su mundo está listo" + (dated ? " (guardado " + Saved(world) + ")" : string.Empty) + ".\nTocá Continuar para entrar. Tu partida no se toca." + newer
-                    : "Connected to " + name + ". Their world is ready" + (dated ? " (saved " + Saved(world) + ")" : string.Empty) + ".\nClick Continue to go in. Your own save is not touched." + newer;
+                    ? "Conectado a " + name + ". Su mundo está listo" + (when.Length > 0 ? " (guardado " + when + ")" : string.Empty) + ".\nTocá Continuar para entrar. Tu partida no se toca." + newer
+                    : "Connected to " + name + ". Their world is ready" + (when.Length > 0 ? " (saved " + when + ")" : string.Empty) + ".\nClick Continue to go in. Your own save is not touched." + newer;
             }
 
             if (problem != null)
@@ -896,11 +926,16 @@ namespace SummerSync.Unity.World
             get { return folder == SaveFolder.Host ? guestTitle : null; }
         }
 
-        /// <summary>A guest's lobby box: when the host's world was saved, or null.</summary>
+        /// <summary>
+        /// A guest's lobby box: when the host's world was saved, or null. With ENTER GAME offered, the copy it goes into; while
+        /// waiting, the one on its way.
+        /// </summary>
         public static string GuestSaved()
         {
             WorldManifest world = share == null ? null : share.Manifest;
-            string when = world == null || !world.HasWorld ? string.Empty : Saved(world);
+            string when = menuOffer == MenuOffer.Host && folder == SaveFolder.Host
+                ? Saved(folderSavedAt, Texts.Spanish)
+                : world == null || !world.HasWorld ? string.Empty : Saved(world);
             return when.Length == 0 ? null : Texts.Pick("Saved ", "Guardada ") + when;
         }
 
@@ -985,13 +1020,19 @@ namespace SummerSync.Unity.World
 
         private static string Saved(WorldManifest world)
         {
-            if (world.SavedAt <= 0)
+            return Saved(world.SavedAt, Texts.Spanish);
+        }
+
+        // "on 16/10 at 18:30" ("el 16/10 a las 18:30"), or nothing if it is not known.
+        private static string Saved(long savedAt, bool spanish)
+        {
+            if (savedAt <= 0)
             {
                 return string.Empty;
             }
 
-            DateTime saved = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(world.SavedAt).ToLocalTime();
-            return Texts.Spanish
+            DateTime saved = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(savedAt).ToLocalTime();
+            return spanish
                 ? "el " + saved.ToString("dd/MM 'a las' HH:mm", CultureInfo.InvariantCulture)
                 : "on " + saved.ToString("dd/MM 'at' HH:mm", CultureInfo.InvariantCulture);
         }

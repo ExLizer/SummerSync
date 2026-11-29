@@ -634,7 +634,7 @@ namespace SummerSync.Unity.World
         }
 
         // The part to put in: the one named by number, else the one the game's record names (a whole part is always
-        // the same object), else the loose one of that name nearest the trigger.
+        // the same object), else the one that came off here, else the loose one of that name nearest the trigger.
         private GameObject PartFor(Slot slot, PartTrigger trigger, ushort partRef, Vector3 near)
         {
             GameObject part = objects.FindShared(partRef);
@@ -649,7 +649,8 @@ namespace SummerSync.Unity.World
                 log.Info(
                     Category,
                     "Car: '" + slot.Entry.Name + "': the part numbered #" + partRef.ToString(CultureInfo.InvariantCulture) + " is "
-                    + (part == null ? "not shared here" : "'" + part.name + "' here") + "; the one of the record or the nearest loose '" + trigger.Part + "' goes in instead.");
+                    + (part == null ? "not shared here" : "'" + part.name + "' here") + "; the one that came off here, the one of the record or the nearest loose '" + trigger.Part
+                    + "' goes in instead.");
             }
 
             PartEntry entry = slot.Entry;
@@ -660,6 +661,17 @@ namespace SummerSync.Unity.World
                 {
                     return part;
                 }
+            }
+
+            // The part that came off here by itself and is put back: its joint broke, but the game leaves it hanging where it
+            // was installed (the battery from "MiscParts/pivot_battery") and it is no longer shared as loose. Without this the
+            // nearest loose one went in instead (2026-11-29: in the host's game, which followed the car, the battery a guest
+            // put in came off as it went in, and the one on the garage table went in instead).
+            Transform fallen = GameInstalled(slot) ? null : RemovalObject(slot);
+            if (fallen != null && fallen.name == trigger.Part && fallen.gameObject.activeInHierarchy && fallen.GetComponent<Joint>() == null)
+            {
+                log.Info(Category, "Car: '" + slot.Entry.Name + "': the '" + fallen.name + "' that came off here goes back in.");
+                return fallen.gameObject;
             }
 
             part = objects.FindLoose(trigger.Part, near);

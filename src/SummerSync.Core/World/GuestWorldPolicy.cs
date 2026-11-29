@@ -46,10 +46,9 @@ namespace SummerSync.Core.World
     ///   host's world over their own.
     /// - A guest uses the host's world when it is here, whole. Until then the menu offers nothing: "Continue" would
     ///   load their own world, and "New game" would start another one, neither of which is the host's.
-    /// - A world being fetched does not take away one that is ready: the host saved again, and the guest keeps the
-    ///   one they have until the new one is here. Unless that copy was already played in: then it is not the
-    ///   host's any more, and the guest waits for the new one. Or unless the host chose another of its worlds (the
-    ///   main menu's "HOST"): the one here is not a save of the one being fetched, and the guest waits for it.
+    /// - A world being fetched takes away the copy that was ready: the host saved again (or chose another of its
+    ///   worlds), and what was done between the two saves is not all told again to whoever comes in (the dents the
+    ///   host's journal dropped when it saved). The guest waits for the new one, which takes seconds.
     /// - Every time a guest is about to go into the host's world, it is copied again: what the game wrote into the
     ///   copy the last time (a guest's own save, the game deleting it when the player died) does not count.
     /// - Anyone who is not a connected guest uses their own world, and the menu is the game's.
@@ -81,12 +80,6 @@ namespace SummerSync.Core.World
         /// <param name="played">The game has been in the world since that copy was made.</param>
         public static GuestWorldDecision Decide(bool inMenu, bool guest, ulong ready, SaveFolder folder, ulong world, bool played)
         {
-            return Decide(inMenu, guest, ready, folder, world, played, true);
-        }
-
-        /// <param name="sameWorld">The world being fetched (if any) is a newer save of the one in the folder, not another of the host's.</param>
-        public static GuestWorldDecision Decide(bool inMenu, bool guest, ulong ready, SaveFolder folder, ulong world, bool played, bool sameWorld)
-        {
             var decision = new GuestWorldDecision { Folder = folder, World = folder == SaveFolder.Host ? world : 0UL, Menu = MenuOffer.Game };
             if (!inMenu)
             {
@@ -100,7 +93,7 @@ namespace SummerSync.Core.World
                 return decision;
             }
 
-            ulong use = ready != 0UL ? ready : (folder == SaveFolder.Host && !played && sameWorld ? world : 0UL);
+            ulong use = ready;
             if (use == 0UL)
             {
                 decision.Folder = SaveFolder.Own;
