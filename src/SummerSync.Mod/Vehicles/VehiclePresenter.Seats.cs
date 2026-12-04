@@ -39,8 +39,9 @@ namespace SummerSync.Unity.Vehicles
         private const string LeanPivotName = "CameraPivot";
         private static readonly string[] LeanClipsByWay = { "car_strafe_left1", "car_strafe_left2", "car_strafe_right1", "car_strafe_right2" };
 
-        // Getting out is refused faster than this along any axis, as the game refuses it to a driver.
-        private const float SeatLeaveSpeed = 0.15f;
+        // A passenger who is not let up is written down this often at most, and this many times a session.
+        private const float SeatRefusalLogEvery = 5f;
+        private const int SeatRefusalsLogged = 20;
 
         // How far above a seat the player's root may be to be offered it: standing, it is higher. How far below is the
         // seat's own.
@@ -67,6 +68,9 @@ namespace SummerSync.Unity.Vehicles
         private FsmBool helmetWorn;
         private FsmString seatInteraction;
         private FsmBool seatDriveIcon;
+        private int seatRefusals;
+        private int seatRefusalsSaid;
+        private float nextSeatRefusalLog;
 
         /// <summary>
         /// Where the local player is: the vehicle they are in (0 on foot), their passenger seat from 1 (255 at the wheel, 0
@@ -212,8 +216,17 @@ namespace SummerSync.Unity.Vehicles
 
                 Vector3 local = candidate.Root.InverseTransformPoint(player.position);
                 VehicleSeat[] seats = candidate.Definition.Seats;
+
+                // The local player does not drive anything here: at the wheel of it, it is someone else.
+                bool someoneElseDrives = candidate.Shared.Held;
                 for (int s = 0; s < seats.Length; s++)
                 {
+                    // A seat that is where the game offers the wheel (the moped's): only behind a driver.
+                    if (!seats[s].OfferedWhen(someoneElseDrives))
+                    {
+                        continue;
+                    }
+
                     float[] at = seats[s].Player;
                     float x = local.x - at[0];
                     float z = local.z - at[2];
@@ -541,19 +554,43 @@ namespace SummerSync.Unity.Vehicles
                 return;
             }
 
-            // As the game's driver's seat: not with the belt on, and not while it moves.
-            if (seatBelted)
-            {
-                return;
-            }
-
+            // As the game's driver's seat: not with the belt on, and not while it moves faster than the vehicle's own limit.
             Vector3 velocity = vehicle.Following ? vehicle.VelocityAt(seatObject.position) : vehicle.Body.velocity;
-            if (Mathf.Abs(velocity.x) > SeatLeaveSpeed || Mathf.Abs(velocity.y) > SeatLeaveSpeed || Mathf.Abs(velocity.z) > SeatLeaveSpeed)
+            float limit = SeatExit.Limit(vehicle.LeaveSpeed);
+            SeatRefusal refused = SeatExit.Refused(seatBelted, velocity.x, velocity.y, velocity.z, limit);
+            if (refused != SeatRefusal.None)
             {
+                NoteSeatRefusal(vehicle, refused, velocity, limit);
                 return;
             }
 
             LeaveSeat(true, "the player got up");
+        }
+
+        // A measurement: a passenger who presses the key and stays seated, and what kept them (a report of 2026-11-30, "i
+        // was bugged in boat": seated 55 s in a boat that stood still at the end, with nothing in the log to say whether
+        // they had asked to get up).
+        private void NoteSeatRefusal(Tracked vehicle, SeatRefusal refused, Vector3 velocity, float limit)
+        {
+            seatRefusals++;
+            if (seatRefusalsSaid >= SeatRefusalsLogged || Time.time < nextSeatRefusalLog)
+            {
+                return;
+            }
+
+            seatRefusalsSaid++;
+            nextSeatRefusalLog = Time.time + SeatRefusalLogEvery;
+            log.Info(
+                LogCategory.Passenger,
+                "The local player asked to get up from the " + vehicle.Definition.Seats[seatIndex].Name + " seat of '" + vehicle.Root.name + "' and stays seated: "
+                + (refused == SeatRefusal.Belt
+                    ? "the belt is on"
+                    : "it moves at (" + velocity.x.ToString("0.00", CultureInfo.InvariantCulture) + ", " + velocity.y.ToString("0.00", CultureInfo.InvariantCulture) + ", "
+                        + velocity.z.ToString("0.00", CultureInfo.InvariantCulture) + ") m/s, and the game lets nobody out of it above "
+                        + limit.ToString("0.00", CultureInfo.InvariantCulture) + " m/s along an axis"
+                        + (vehicle.Following ? " (another machine runs it)" : " (this machine runs it)"))
+                + ". " + seatRefusals + " time(s) asked in vain this session"
+                + (seatRefusalsSaid == SeatRefusalsLogged ? " (no more of these lines this session)." : "."));
         }
 
         // Whether a player with a smaller number sits in the same seat: two who sat down at once, the smaller number keeps it.

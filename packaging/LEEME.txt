@@ -129,7 +129,9 @@ Qué se comparte entre los jugadores
   publicada (un archivo chico en mysummersync.com, pedido por el cliente de Steam).
 - Un reporte de bug, solo cuando mandás uno (Esc > REPORT A BUG, F6 o /report
   en el chat, y después Enviar): los registros del mod (el de esta partida y
-  los cinco anteriores), sus ajustes y teclas, el output_log.txt del juego y una
+  los cinco anteriores), sus ajustes y teclas, el output_log.txt del juego, el
+  registro de error del último cierre inesperado del juego si tuvo uno en las
+  últimas dos semanas, y una
   foto de la sesión en ese momento (con la lista de tus mods) van al servidor de reportes de SummerSync,
   por el cliente de Steam. La carpeta de tu usuario de Windows se saca de las
   rutas. Llevan los nombres e identificadores de Steam de los jugadores y lo que

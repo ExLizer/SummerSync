@@ -48,6 +48,9 @@ namespace SummerSync.Unity.Reports
         private const uint TimeoutMs = 180000;
         private const double MostWaiting = 210.0;
 
+        // How old the game's last crash may be for its account to go with a report.
+        private const int CrashDaysBack = 14;
+
         private static readonly string[] TagsEnglish = { "Vehicles", "Players", "World", "People & jobs", "Items", "Other" };
         private static readonly string[] TagsSpanish = { "Vehículos", "Jugadores", "Mundo", "Gente y trabajos", "Objetos", "Otro" };
 
@@ -396,8 +399,8 @@ namespace SummerSync.Unity.Reports
         private static string Notice()
         {
             return Texts.Pick(
-                "What is sent: this mod's logs (this game's and up to five before it), its settings and keys, the game's output_log.txt, and a picture of the session right now (players, vehicles, objects). They carry the players' Steam names and IDs and what was said in the chat. Your Windows user folder is taken out of the paths. Nothing else is sent, and nothing until you press Send.",
-                "Qué se manda: los logs del mod (el de esta partida y hasta cinco anteriores), sus ajustes y teclas, el output_log.txt del juego y una foto de la sesión en este momento (jugadores, vehículos, objetos). Llevan los nombres e identificadores de Steam de los jugadores y lo que se dijo en el chat. La carpeta de tu usuario de Windows se saca de las rutas. No se manda nada más, y nada hasta que aprietes Enviar.");
+                "What is sent: this mod's logs (this game's and up to five before it), its settings and keys, the game's output_log.txt, the error log of the game's last crash if it had one lately, and a picture of the session right now (players, vehicles, objects). They carry the players' Steam names and IDs and what was said in the chat. Your Windows user folder is taken out of the paths. Nothing else is sent, and nothing until you press Send.",
+                "Qué se manda: los logs del mod (el de esta partida y hasta cinco anteriores), sus ajustes y teclas, el output_log.txt del juego, el registro de error del último cierre inesperado del juego si tuvo uno hace poco, y una foto de la sesión en este momento (jugadores, vehículos, objetos). Llevan los nombres e identificadores de Steam de los jugadores y lo que se dijo en el chat. La carpeta de tu usuario de Windows se saca de las rutas. No se manda nada más, y nada hasta que aprietes Enviar.");
         }
 
         private void DrawCompose(Rect panel, float x, float inner, float y, float k)
@@ -633,6 +636,7 @@ namespace SummerSync.Unity.Reports
             string folder = ModRuntime.SettingsFolder;
             sources.Add(new ReportSource { Name = "settings.json", Path = folder == null ? null : Path.Combine(folder, "settings.json"), Required = true });
             sources.Add(new ReportSource { Name = "keybinds.json", Path = folder == null ? null : Path.Combine(folder, "keybinds.json"), Required = true });
+            AddLastCrash(sources);
             for (int i = 1; logPath != null && i <= FileLogSink.PreviousLogs; i++)
             {
                 string earlier = FileLogSink.GetPreviousPath(logPath, i);
@@ -853,6 +857,42 @@ namespace SummerSync.Unity.Reports
             }
 
             return Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? string.Empty, "output_log.txt");
+        }
+
+        // A game that crashed leaves no word of it in any log: the engine's own account of its last crash, if it had one in
+        // the last two weeks, goes with the report (a few kB of text; the memory dump beside it does not).
+        private void AddLastCrash(List<ReportSource> sources)
+        {
+            try
+            {
+                string game = Path.GetDirectoryName(Application.dataPath);
+                if (string.IsNullOrEmpty(game) || !Directory.Exists(game))
+                {
+                    return;
+                }
+
+                string[] folders = Directory.GetDirectories(game);
+                var names = new List<string>(folders.Length);
+                for (int i = 0; i < folders.Length; i++)
+                {
+                    names.Add(Path.GetFileName(folders[i]));
+                }
+
+                string crash = CrashFolders.Newest(names, DateTime.Now, CrashDaysBack);
+                string account = crash == null ? null : Path.Combine(Path.Combine(game, crash), CrashFolders.ErrorLog);
+                if (account == null || !File.Exists(account))
+                {
+                    log.Info(LogCategory.General, "Report: no crash of the game in the last " + CrashDaysBack + " days (" + names.Count + " folder(s) beside the game looked at).");
+                    return;
+                }
+
+                sources.Add(new ReportSource { Name = "crash-" + crash + "-" + CrashFolders.ErrorLog, Path = account, Required = false });
+                log.Info(LogCategory.General, "Report: the game crashed on " + crash + "; the engine's account of it ('" + CrashFolders.ErrorLog + "') goes with the report.");
+            }
+            catch (Exception exception)
+            {
+                log.Info(LogCategory.General, "Report: the game's crash folders could not be looked at (" + exception.GetType().Name + ": " + exception.Message + ").");
+            }
         }
 
         // The user's folders as the system names them: they are taken out of the report wherever they show.

@@ -81,6 +81,7 @@ namespace SummerSync.Unity.Net
                 case "lobby":
                 case "sim":
                 case "pushout":
+                case "skid":
                     return true;
                 case "order":
                     return what.Length > 0;
@@ -106,6 +107,13 @@ namespace SummerSync.Unity.Net
             if (!Edition.Developer && IsTestAid(args) && ModRuntime.Network.Manager.Mode == NetworkMode.Client)
             {
                 ModConsole.Error(Prefix + "Only the host can use 'ss " + args[0] + "'.");
+                return;
+            }
+
+            // A test aid of the developer's edition: a lobby that Steam refuses, as its answer would end one being hosted.
+            if (Edition.Developer && args.Length > 0 && string.Equals(args[0], "lobbyfail", System.StringComparison.OrdinalIgnoreCase))
+            {
+                ModConsole.Print(Prefix + ModRuntime.Network.RefuseLobby(args.Length > 1 ? args[1] : "k_EResultAccessDenied"));
                 return;
             }
 
@@ -229,6 +237,20 @@ namespace SummerSync.Unity.Net
                     Prefix + (Vehicles.VehiclePresenter.LimitPushOut
                         ? "What starts its physics in a vehicle, or with a vehicle, is pushed out of what it overlaps slowly for a moment (as published)."
                         : "Test aid: what starts its physics in a vehicle is pushed out of what it overlaps at any speed, as before 0.2.24. 'ss pushout on' puts it back."));
+                return;
+            }
+
+            if (args.Length > 0 && string.Equals(args[0], "skid", System.StringComparison.OrdinalIgnoreCase))
+            {
+                if (args.Length > 1)
+                {
+                    Vehicles.VehiclePresenter.QuietSkids = !string.Equals(args[1], "off", System.StringComparison.OrdinalIgnoreCase);
+                }
+
+                ModConsole.Print(
+                    Prefix + (Vehicles.VehiclePresenter.QuietSkids
+                        ? "The tyres of a vehicle another machine runs do not squeal here in the steps it is put somewhere (as published)."
+                        : "Test aid: the tyres of a vehicle another machine runs squeal here as the game makes them, also in the steps it is put somewhere. 'ss skid on' puts it back."));
                 return;
             }
 

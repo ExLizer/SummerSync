@@ -27,6 +27,9 @@ namespace SummerSync.Unity.Vehicles
         // How often a followed vehicle's parts are looked at: joints the game made since, and parts gone astray.
         private const float JointLookEvery = 0.5f;
 
+        // How long after the first look at a vehicle whose knob made the game rebuild a part its parts are looked for again.
+        private const float RemadeLookAfter = 1.5f;
+
         // A change of speed in one step of physics after a hand-over that no crash gives (1,250 m/s², about 130 g): the
         // vehicle is put back where it was handed over, at most this many times.
         private const float ThrowBack = 25f;
@@ -80,6 +83,11 @@ namespace SummerSync.Unity.Vehicles
         {
             // Each part's joints, as they were when its parts were last looked for.
             private Joint[][] partOwnJoints = new Joint[0][];
+
+            // The game is making a part again: when its parts are looked for again, how many more times, and how many lines.
+            private float remadeLookAt;
+            private int remadeLooks;
+            private int remadeSaid;
             private float nextJointLook;
             private bool partsHeldThroughWatch;
             private Vector3 handOverAt;
@@ -91,6 +99,42 @@ namespace SummerSync.Unity.Vehicles
             private int astrayPut;
             private int newJoints;
             private readonly List<JointBreakProbe> breakProbes = new List<JointBreakProbe>();
+
+            /// <summary>
+            /// The game takes a part with a body off the vehicle or gives it a new joint (the Satsuma's windscreen: broken,
+            /// its glass is switched off and the broken one let go; repaired, the glass is switched on with a new joint in
+            /// place of the old one, in the state its knob is shown by): the vehicle's parts are looked for again in the
+            /// next frame and once more a little later, so that the new joint is held like the others while the vehicle is
+            /// followed. Seen with two games on 2026-12-04: after a repair, the glass of the game that followed the Satsuma
+            /// gave at its 6,000 N to the copy of a dashboard the other player moved through it, and that game told
+            /// everyone the windscreen was broken.
+            /// </summary>
+            public void LookForRemadeParts()
+            {
+                remadeLookAt = Time.time;
+                remadeLooks = 2;
+            }
+
+            private void FindRemadeParts()
+            {
+                if (remadeLooks == 0 || Time.time < remadeLookAt)
+                {
+                    return;
+                }
+
+                remadeLooks--;
+                remadeLookAt = Time.time + RemadeLookAfter;
+                int before = parts.Length;
+                int joints = partJoints.Count;
+                FindParts();
+                if ((parts.Length != before || partJoints.Count != joints) && remadeSaid++ < AstrayLogged)
+                {
+                    log.Info(
+                        LogCategory.Vehicle,
+                        "'" + Root.name + "': the game changed a part of it that has a body (a windscreen broken or repaired): " + before + " such part(s) with " + joints
+                        + " joint(s) before, " + parts.Length + " with " + partJoints.Count + " now" + (Following ? "; its joints are held while another machine runs it." : "."));
+                }
+            }
 
             /// <summary>
             /// The game makes some joints while another machine runs the vehicle (the lock of a door, every time it is shut):

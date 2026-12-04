@@ -313,6 +313,16 @@ public class SatsumaValuesTests
         // Settings turned by hand are numbers; those a "Screw" turns (valves, idle screws, toe, the rally dampers) too, since
         // the part catalogue has no step for those screws (Fase 8): any player's turn is theirs.
         Assert.NotNull(book.Find("spark timing")!.Mirror);
+
+        // The toe of a front wheel is the turn the game gives the wheel itself, by the screw and when it loads: a number
+        // shown here without that turn left each game's wheel as it was (a report of 2026-12-02).
+        foreach (string side in new[] { "FL", "FR" })
+        {
+            CarValue toe = book.Find("steering rod " + side + " alignment")!;
+            Assert.Equal(PartPlaceKind.Car, toe.Mirror.Kind);
+            Assert.Equal(side + "/Acker" + side + "/wheel" + side, toe.Mirror.Path);
+            Assert.Equal(1, toe.MirrorAxis);
+        }
         Assert.Equal(8, book.Values.Count(v => v.Entry == "DatabaseMotor/RockerShaft" && v.Variable.StartsWith("cyl", StringComparison.Ordinal)));
         Assert.Equal(CarValueLocal.Any, book.Find("carburettor idle")!.Local);
         // The four racing carburettor screws, and the average the game works out of them when one turns: what their trigger reads

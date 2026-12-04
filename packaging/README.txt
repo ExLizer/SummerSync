@@ -124,7 +124,8 @@ What is shared between players
   published (a small file on mysummersync.com, fetched by the Steam client).
 - A bug report, only when you send one (Esc > REPORT A BUG, F6 or /report in
   the chat, and then Send): the mod's logs (this game's and the five before
-  it), its settings and keys, the game's output_log.txt and a picture of the
+  it), its settings and keys, the game's output_log.txt, the error log of the
+  game's last crash if it had one in the last two weeks, and a picture of the
   session at that moment (with the list of your mods) go to SummerSync's reports server, through the Steam
   client. Your Windows user folder is taken out of the paths. They hold the
   players' Steam names and IDs and what was said in the chat. In a session the

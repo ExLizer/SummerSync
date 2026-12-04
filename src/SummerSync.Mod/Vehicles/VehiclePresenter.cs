@@ -54,6 +54,10 @@ namespace SummerSync.Unity.Vehicles
         private const string EjectState = "Create player";
         private const string OfferState = "Press return";
 
+        // On the same machine: how fast, along an axis, the vehicle may move and still let its driver out (read in the game on
+        // 2026-12-04: 0.15 on the moped, 0.3 on the boat).
+        private const string LeaveSpeedVariable = "MinimumRequiredVelocity";
+
         // How often a vehicle whose driver has nothing to hold is looked over again.
         private const float CockpitLookEvery = 3f;
 
@@ -361,11 +365,17 @@ namespace SummerSync.Unity.Vehicles
                     vehicle.KeepPartsAwake();
                     if (vehicle.InContact)
                     {
+                        vehicle.LoudSkid();
                         Track(vehicle);
                     }
-                    else if (Move(vehicle))
+                    else
                     {
-                        NoteFollowStep(vehicle);
+                        bool moved = Move(vehicle);
+                        NoteSkid(vehicle);
+                        if (moved)
+                        {
+                            NoteFollowStep(vehicle);
+                        }
                     }
                 }
             }
@@ -471,6 +481,22 @@ namespace SummerSync.Unity.Vehicles
                 if (tracked[i].Root == root)
                 {
                     tracked[i].EngineRunning = running;
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The game is destroying a part of that vehicle that has a body, or making it again (a windscreen broken or
+        /// repaired, which takes it a moment): its parts are looked for again shortly, and once more after.
+        /// </summary>
+        public void PartsRemade(Transform root)
+        {
+            for (int i = 0; i < tracked.Count; i++)
+            {
+                if (tracked[i].Root == root)
+                {
+                    tracked[i].LookForRemadeParts();
                     return;
                 }
             }
@@ -1776,6 +1802,8 @@ namespace SummerSync.Unity.Vehicles
             private Rigidbody[] parts;
             private readonly PlayMakerFSM driveMachine;
             private bool headLooked;
+            private bool leaveSpeedLooked;
+            private FsmFloat leaveSpeed;
             private ConfigurableJoint headPattern;
             private bool forcesLooked;
             private FsmFloat headForceBase;
@@ -1853,6 +1881,7 @@ namespace SummerSync.Unity.Vehicles
             private int restSteps;
             private float nextPlaceLog;
             private Vector3 lastStep;
+            private float lastStepChange;
             private float nextJoltLog;
             private int jolts;
             private Vector3 creep;
@@ -2122,6 +2151,7 @@ namespace SummerSync.Unity.Vehicles
             public void NoteStep(Vector3 step)
             {
                 StepsSinceJolt = JoltedNow || step == Vector3.zero ? 0 : StepsSinceJolt + 1;
+                lastStepChange = (step - lastStep).magnitude;
                 lastStep = step;
             }
 
@@ -2727,6 +2757,7 @@ namespace SummerSync.Unity.Vehicles
             /// <summary>While following, in every frame after the game's own: its parts' joints do not break.</summary>
             public void HoldParts()
             {
+                FindRemadeParts();
                 if (Time.time >= nextJointLook)
                 {
                     nextJointLook = Time.time + JointLookEvery;
@@ -3297,6 +3328,24 @@ namespace SummerSync.Unity.Vehicles
                 get { return driveMachine != null && driveMachine.enabled && driveMachine.ActiveStateName == OfferState; }
             }
 
+            /// <summary>
+            /// How fast, along an axis, the game still lets its driver out of driving mode ("MinimumRequiredVelocity" of its
+            /// drive trigger's machine); 0 for a vehicle whose machine has none.
+            /// </summary>
+            public float LeaveSpeed
+            {
+                get
+                {
+                    if (!leaveSpeedLooked)
+                    {
+                        leaveSpeedLooked = true;
+                        leaveSpeed = driveMachine == null ? null : driveMachine.FsmVariables.FindFsmFloat(LeaveSpeedVariable);
+                    }
+
+                    return leaveSpeed == null ? 0f : leaveSpeed.Value;
+                }
+            }
+
             /// <summary>The joint of the vehicle's own driver's head ("DriverHeadPivot"), switched on or not; null if it has none.</summary>
             public ConfigurableJoint HeadPattern
             {
@@ -3447,6 +3496,7 @@ namespace SummerSync.Unity.Vehicles
                 }
 
                 Following = false;
+                LoudSkid();
                 ResumeFollowOff();
                 ForgetContact();
                 ejectReported = false;

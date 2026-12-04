@@ -99,6 +99,13 @@ namespace SummerSync.Core.Vehicles
         /// </summary>
         public bool Toggles { get; internal set; }
 
+        /// <summary>
+        /// Whether turning it makes the game take a part with a body off the vehicle or give one a new joint (a windscreen:
+        /// broken, its glass goes and the broken one is let go; repaired, the glass is back with a new joint). Whoever
+        /// follows the vehicle looks for its parts again then.
+        /// </summary>
+        public bool Remakes { get; internal set; }
+
         /// <summary>What else of the game's has to have the position when it is shown, worked out from the knob's float. Never null.</summary>
         public KnobCopy[] Copies { get; internal set; }
 
@@ -452,6 +459,20 @@ namespace SummerSync.Core.Vehicles
         /// vehicle. Null without a belt.
         /// </summary>
         public string BeltPath { get; internal set; }
+
+        /// <summary>
+        /// Whether the seat is offered only while another player is at the wheel. A seat that is where the game offers the
+        /// wheel itself (the moped's, right behind its driver's) took the offer of it from a player alone: they stood at
+        /// the vehicle, were offered the seat with the same key, and never got to drive (two reports of 2026-11-29 and
+        /// 2026-11-30).
+        /// </summary>
+        public bool WithDriver { get; internal set; }
+
+        /// <summary>Whether the seat is offered to a player who stands at it, with someone else at the wheel or not.</summary>
+        public bool OfferedWhen(bool someoneElseDrives)
+        {
+            return !WithDriver || someoneElseDrives;
+        }
     }
 
     /// <summary>
@@ -860,6 +881,7 @@ namespace SummerSync.Core.Vehicles
                         Below = one.ContainsKey("below") ? (float)JsonReader.Number(one, "below", what) : DefaultSeatBelow,
                         Needs = Texts(one, "needs", what),
                         BeltPath = Optional(one, "beltPath", what),
+                        WithDriver = Flag(one, "withDriver", what),
                     };
                     string belt = Optional(one, "belt", what) ?? "none";
                     seat.Belt = belt == "handle" ? SeatBelt.Handle : belt == "buckle" ? SeatBelt.Buckle : belt == "none" ? SeatBelt.None : (SeatBelt)255;
@@ -1207,6 +1229,7 @@ namespace SummerSync.Core.Vehicles
 
             knob.BySimulator = by == "simulator";
             knob.Toggles = Flag(entry, "toggles", what);
+            knob.Remakes = Flag(entry, "remakes", what);
             if (knob.Toggles && (knob.Variable == null || ranged))
             {
                 throw new FormatException(what + " toggles: it needs a variable of two positions.");

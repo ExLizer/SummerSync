@@ -546,6 +546,80 @@ namespace SummerSync.Unity.Net
             // Stopping reports "disconnected"; the reason goes last so that it is the one left on screen.
             manager.Stop();
             Report(LogLevel.Error, "Steam could not create the lobby (" + reason + "). The session was closed.");
+
+            // What Steam says about this account's copy of the game, which is what "access denied" is about; and the reason in
+            // words on screen, where the menu's column has just gone back to the game's own without any.
+            bool known = false;
+            bool subscribed = false;
+            ulong owner = 0;
+            ulong self = 0;
+            try
+            {
+                self = SteamUser.GetSteamID().m_SteamID;
+                subscribed = SteamApps.BIsSubscribed();
+                owner = SteamApps.GetAppOwner().m_SteamID;
+                known = true;
+                log.Info(
+                    LogCategory.Net,
+                    "Steam about this copy of the game: " + (subscribed ? "this account may run it" : "this account has NO licence for it") + "; it belongs to "
+                    + (owner == self ? "this account" : owner == 0 ? "nobody Steam names" : "another account (" + owner + "), lent by Family Sharing")
+                    + "; free weekend " + SteamApps.BIsSubscribedFromFreeWeekend() + "; Steam level " + SteamUser.GetPlayerSteamLevel() + "; logged on " + SteamUser.BLoggedOn() + ".");
+            }
+            catch (Exception exception)
+            {
+                log.Info(LogCategory.Net, "Steam could not be asked about this copy of the game (" + exception.GetType().Name + ").");
+            }
+
+            LobbyRefusalCause cause = LobbyRefusal.Cause(reason, known, subscribed, owner, self);
+            log.Info(LogCategory.Net, "The lobby that Steam did not create is taken for: " + cause + ". The player is told on screen.");
+            Players.ChatBox.Notice(LobbyRefusalWords(cause, reason), LobbyRefusalColor);
+        }
+
+        /// <summary>
+        /// A test aid: what Steam's refusal of a lobby does, with that result, to a session hosted on Steam (or to none: the
+        /// words on screen are the same).
+        /// </summary>
+        public string RefuseLobby(string result)
+        {
+            OnLobbyCreateFailed(result);
+            return "A lobby refused by Steam with " + result + ", as its answer would: see the line on screen and the log.";
+        }
+
+        private static readonly Color LobbyRefusalColor = new Color(1f, 0.55f, 0.45f);
+
+        private static string LobbyRefusalWords(LobbyRefusalCause cause, string reason)
+        {
+            switch (cause)
+            {
+                case LobbyRefusalCause.NotOwned:
+                    return Texts.Pick(
+                        "The lobby was not opened: Steam says this Steam account does not own My Summer Car. Hosting needs the game on the account that is logged in to Steam.",
+                        "No se abrió el lobby: Steam dice que esta cuenta de Steam no tiene My Summer Car. Para hostear hace falta el juego en la cuenta con la que está abierto Steam.");
+                case LobbyRefusalCause.Borrowed:
+                    return Texts.Pick(
+                        "The lobby was not opened: Steam refused it (access denied). This copy is lent by Steam Family Sharing, which may be why: host from the account that owns the game, or let a friend host and invite you.",
+                        "No se abrió el lobby: Steam lo rechazó (acceso denegado). Esta copia es prestada por Préstamo Familiar de Steam, y puede ser por eso: hosteá desde la cuenta dueña del juego, o que hostee un amigo y te invite.");
+                case LobbyRefusalCause.Denied:
+                    return Texts.Pick(
+                        "The lobby was not opened: Steam refused it (access denied) and does not say why. Check that Steam is online and that the game was started from the Steam library, restart Steam and try again; or let a friend host and invite you.",
+                        "No se abrió el lobby: Steam lo rechazó (acceso denegado) y no dice por qué. Fijate que Steam esté en línea y que el juego se haya abierto desde la biblioteca de Steam, reiniciá Steam y probá de nuevo; o que hostee un amigo y te invite.");
+                case LobbyRefusalCause.NoConnection:
+                    return Texts.Pick(
+                        "The lobby was not opened: Steam is not connected to its servers. Check that Steam is online and try again.",
+                        "No se abrió el lobby: Steam no está conectado a sus servidores. Fijate que Steam esté en línea y probá de nuevo.");
+                case LobbyRefusalCause.Timeout:
+                    return Texts.Pick(
+                        "The lobby was not opened: Steam did not answer in time. Try again in a moment.",
+                        "No se abrió el lobby: Steam no contestó a tiempo. Probá de nuevo en un momento.");
+                case LobbyRefusalCause.TooMany:
+                    return Texts.Pick(
+                        "The lobby was not opened: Steam says too many were asked for in a short time. Wait a minute and try again.",
+                        "No se abrió el lobby: Steam dice que se pidieron demasiados en poco tiempo. Esperá un minuto y probá de nuevo.");
+                default:
+                    return Texts.Pick(
+                        "The lobby was not opened: Steam could not create it (" + reason + "). Try again; if it goes on, send a bug report from the menu.",
+                        "No se abrió el lobby: Steam no pudo crearlo (" + reason + "). Probá de nuevo; si sigue, mandá un reporte de bug desde el menú.");
+            }
         }
 
         private void OnLobbyMembersChanged()

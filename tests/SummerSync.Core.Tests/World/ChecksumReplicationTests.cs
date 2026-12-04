@@ -160,6 +160,31 @@ public class ChecksumReplicationTests
     }
 
     [Fact]
+    public void A_section_cannot_be_added_twice_and_a_world_that_came_back_adds_them_again_after_clearing()
+    {
+        var (net, host, client) = Pair((h, c) =>
+        {
+            for (ulong i = 1; i <= 20; i++)
+            {
+                h.Things[i] = i;
+                c.Things[i] = i;
+            }
+        });
+
+        net.Run(15);
+        Assert.Throws<InvalidOperationException>(() => client.Checks.Add(client.Sections[0]));
+
+        // The player's body was switched off and on again in the same session: the game side adds its sections anew.
+        client.Checks.Clear();
+        client.Checks.Add(client.Sections[0]);
+        client.Sections[0].Things[5] = 555;
+        net.Run(30);
+
+        Assert.Equal(1, client.Checks.Asked);
+        Assert.Equal(new ulong[] { 5 }, client.Sections[0].FixedHere);
+    }
+
+    [Fact]
     public void Places_a_few_centimetres_apart_are_the_same()
     {
         var (net, host, client) = Pair(

@@ -149,9 +149,13 @@ namespace SummerSync.Unity.Objects
         // floor jack, layer 15, tag "TOOL"; the hand does not take them up nor put them on its layer).
         private const string ToolTag = "TOOL";
 
-        // How long what starts its physics here on a vehicle is pushed out of an overlap slowly (HoldDepenetration): as long as a
-        // vehicle after a hand-over (VehiclePresenter.WatchSeconds).
-        private const double StartDepenetrationSeconds = 1.5;
+        // What starts its physics here on a vehicle is pushed out of an overlap slowly (HoldDepenetration) until it is clear
+        // (PushOutHold): slower than this, and not turning faster, it is at rest.
+        private const float PushedRest = 0.01f;
+
+        // The longest a thing stayed with that limit, for the log, and how many lines say one that stayed long.
+        private const double PushedLongSeconds = 5.0;
+        private const int PushedLongLogged = 10;
 
         private readonly Logger log;
         private readonly NetworkManager manager;
@@ -187,6 +191,7 @@ namespace SummerSync.Unity.Objects
         private bool firstScanDone;
         private int frame;
         private int freezes;
+        private int pushedLongSaid;
         private int jumps;
 
         // What the local hand took last, when and where, and who simulated it then: a thing that leaves the hand within
@@ -1448,38 +1453,59 @@ namespace SummerSync.Unity.Objects
             }
 
             Rigidbody body = item.Body;
-            double until = frameNow + StartDepenetrationSeconds;
             for (int i = 0; i < pushed.Count; i++)
             {
                 if (pushed[i].Body == body)
                 {
                     Pushed again = pushed[i];
-                    again.Until = until;
+                    again.Hold.Again(frameNow);
                     pushed[i] = again;
                     return;
                 }
             }
 
-            pushed.Add(new Pushed { Body = body, Before = body.maxDepenetrationVelocity, Until = until });
+            pushed.Add(new Pushed { Body = body, Name = item.Shared == null ? body.name : item.Shared.Name, Before = body.maxDepenetrationVelocity, Since = frameNow, Hold = PushOutHold.From(frameNow) });
             body.maxDepenetrationVelocity = Mathf.Min(body.maxDepenetrationVelocity, VehiclePresenter.StartDepenetration);
         }
 
-        // Each limit held since a moment ago, back to what it was (all of them for an infinite time).
+        // Each limit back to what it was once its thing is clear: at rest and on no vehicle for a moment, or no longer a body
+        // of this game's physics (all of them at once for an infinite time). On board it stays: lifted after a fixed time, a
+        // dashboard still wedged across the Satsuma's windscreen broke it in the next step (a report of 2026-11-30).
         private void ReleaseDepenetration(double now)
         {
             for (int i = pushed.Count - 1; i >= 0; i--)
             {
                 Pushed held = pushed[i];
+                Rigidbody body = held.Body;
 
                 // Unity's null check is also true for a destroyed object.
-                if (held.Body != null && now < held.Until)
+                if (body != null && !double.IsPositiveInfinity(now) && !body.isKinematic && body.gameObject.activeInHierarchy)
                 {
-                    continue;
+                    ushort carrier;
+                    Transform carrierRoot;
+                    bool clear = (body.IsSleeping() || (body.velocity.sqrMagnitude < PushedRest * PushedRest && body.angularVelocity.sqrMagnitude < PushedRest * PushedRest))
+                        && !vehicles.TryGetCarrier(body.position, out carrier, out carrierRoot);
+                    bool over = held.Hold.Over(now, clear);
+                    pushed[i] = held;
+                    if (!over)
+                    {
+                        continue;
+                    }
                 }
 
-                if (held.Body != null)
+                if (body != null)
                 {
-                    held.Body.maxDepenetrationVelocity = held.Before;
+                    body.maxDepenetrationVelocity = held.Before;
+                    if (now - held.Since >= PushedLongSeconds && pushedLongSaid < PushedLongLogged)
+                    {
+                        pushedLongSaid++;
+                        log.Info(
+                            LogCategory.Authority,
+                            "'" + held.Name + "', which started its physics here on a vehicle, was pushed out of what it overlapped no faster than "
+                            + VehiclePresenter.StartDepenetration.ToString("0", CultureInfo.InvariantCulture) + " m/s for "
+                            + (now - held.Since).ToString("0.0", CultureInfo.InvariantCulture) + " s: until it lay still off every vehicle, or this game no longer ran it"
+                            + (pushedLongSaid == PushedLongLogged ? " (no more of these lines this session)." : "."));
+                    }
                 }
 
                 pushed.RemoveAt(i);
@@ -1807,8 +1833,10 @@ namespace SummerSync.Unity.Objects
         private struct Pushed
         {
             public Rigidbody Body;
+            public string Name;
             public float Before;
-            public double Until;
+            public double Since;
+            public PushOutHold Hold;
         }
 
         private struct Born

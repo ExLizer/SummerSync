@@ -85,6 +85,9 @@ namespace SummerSync.Unity.Vehicles
         private readonly Dictionary<int, double> lastSound = new Dictionary<int, double>();
         private readonly StringBuilder path = new StringBuilder(128);
         private readonly Dictionary<MeshFilter, Mesh> repairs = new Dictionary<MeshFilter, Mesh>();
+
+        // The parts whose mesh is not as the game makes it, said once each.
+        private readonly HashSet<string> uneven = new HashSet<string>();
         private bool repairsBound;
         private int repairsMade;
         private int repairsReplayed;
@@ -402,7 +405,7 @@ namespace SummerSync.Unity.Vehicles
         /// The game's <c>Deformable.Deform</c> (ILSpy), line by line, with the blow already in the coordinates of the mesh:
         /// the same numbers make the same dent in every game.
         /// </summary>
-        private static void DeformLocal(Deformable dented, Dent dent)
+        private void DeformLocal(Deformable dented, Dent dent)
         {
             var vertices = (Vector3[])verticesField.GetValue(dented);
             var colors = (Color32[])colorsField.GetValue(dented);
@@ -421,13 +424,26 @@ namespace SummerSync.Unity.Vehicles
                 return;
             }
 
+            // The game takes every array to be as long as the mesh. In a game where one is not (a mesh another mod put in,
+            // or a hardness map of another mesh) its own Deform runs past the shorter one and throws; here the dent is
+            // made as far as every array goes, and said once.
+            int reach = DentReach.Of(vertices.Length, baseVertices.Length, colors.Length, baseColors.Length, map == null ? -1 : map.Length);
+            if (reach < vertices.Length && uneven.Add(dent.Target ?? string.Empty))
+            {
+                log.Warning(
+                    LogCategory.Vehicle,
+                    "Dents: the mesh of '" + dent.Target + "' is not as the game makes it here (" + vertices.Length + " vertices, " + baseVertices.Length + " of its base, "
+                    + colors.Length + " colours, " + baseColors.Length + " of their base, " + (map == null ? "no hardness map" : map.Length + " of its hardness map")
+                    + "): its dents reach the first " + reach + " here. Another mod may have changed that part.");
+            }
+
             float num2 = num * (sizeFactor * (0.1f / Mathf.Max(0.1f, dented.Hardness)));
             for (int i = 0; i < dent.Contacts.Length; i++)
             {
                 DentContact contact = dent.Contacts[i];
                 var at = new Vector3(contact.X, contact.Y, contact.Z);
                 var push = new Vector3(contact.NX, contact.NY, contact.NZ);
-                for (int j = 0; j < vertices.Length; j++)
+                for (int j = 0; j < reach; j++)
                 {
                     float sqrMagnitude = (vertices[j] - at).sqrMagnitude;
                     if (!(sqrMagnitude <= num2))

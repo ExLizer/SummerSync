@@ -592,6 +592,9 @@ namespace SummerSync.Unity
 
             try
             {
+                // The same session's again when the player's body was switched off and came back (the game does that, and
+                // so do other mods): the sections it had then are these, and adding one twice is refused.
+                checks.Clear();
                 checks.Add(objects.PlacesCheck);
                 checks.Add(vehicles.ParkedCheck);
                 checks.Add(objects.ContentsCheck);

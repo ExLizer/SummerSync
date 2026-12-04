@@ -428,6 +428,10 @@ namespace SummerSync.Unity.World
                 {
                     knob.Pending = false;
                     Note(knob, now, "Someone else put the " + knob.Label + " at " + shared + ": shown here (state now '" + knob.Machine.ActiveStateName + "').");
+                    if (knob.Definition.Remakes)
+                    {
+                        vehicles.PartsRemade(knob.Root);
+                    }
                 }
                 else if (knob.Tries >= 4)
                 {
@@ -458,6 +462,10 @@ namespace SummerSync.Unity.World
 
             knob.Known = local;
             Note(knob, now, "The " + knob.Label + " was put at " + local + " here: the others are told.");
+            if (knob.Definition.Remakes)
+            {
+                vehicles.PartsRemade(knob.Root);
+            }
         }
 
         // Where the knob is on this machine: for one that only shows an object, where this machine does not simulate the

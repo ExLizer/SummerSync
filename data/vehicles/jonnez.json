@@ -19,7 +19,7 @@
     { "name": "kickstand", "path": "Kickstand", "machine": "Use", "variable": "StandOn", "states": ["Stand off", "Stand on"] }
   ],
   "seats": [
-    { "name": "back", "player": [0, 0.46, -0.45], "reach": 0.8 }
+    { "name": "back", "player": [0, 0.46, -0.45], "reach": 0.8, "withDriver": true }
   ],
   "crash": { "head": 800, "helmet": 1100 },
   "driver": {

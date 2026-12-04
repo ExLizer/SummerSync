@@ -355,6 +355,7 @@ public class VehicleDefinitionTests
     [InlineData("\"machine\": \"Usage\",", "\"machine\": \"Usage\", \"variable\": \"Blink\",", "either a variable or the states")]
     [InlineData("\"toggles\": true, \"states\": [\"Flip\", \"Flip\"]", "\"toggles\": true, \"states\": [\"A\", \"B\", \"C\"]", "a variable of two positions")]
     [InlineData("\"toggles\": true", "\"toggles\": 1", "not true or false")]
+    [InlineData("\"toggles\": true", "\"toggles\": true, \"remakes\": \"yes\"", "not true or false")]
     [InlineData("\"what\": \"rotation\"", "\"what\": \"scale\"", "it can be rotation or position")]
     [InlineData("\"axis\": \"x\" }", "\"axis\": \"q\" }", "it can be x, y or z")]
     [InlineData("\"min\": 0.13, \"max\": 1", "\"min\": 2, \"max\": 1", "least value no greater than its most")]
@@ -534,11 +535,45 @@ public class VehicleDefinitionTests
         Assert.Empty(VehicleDefinition.Parse(Van).Seats);
     }
 
+    [Fact]
+    public void A_windscreen_says_that_the_game_makes_its_glass_again()
+    {
+        // Repaired, the glass (a body) hangs from a new joint: whoever follows the vehicle has to find it, or it is not held
+        // there.
+        string folder = Path.Combine(AppContext.BaseDirectory, "data", "vehicles");
+        var vehicles = Directory.GetFiles(folder, "*.json").Select(f => VehicleDefinition.Parse(File.ReadAllText(f))).ToList();
+        var screens = vehicles.SelectMany(v => v.Knobs).Where(k => k.Name.Contains("windscreen")).ToList();
+
+        Assert.Equal(5, screens.Count);
+        Assert.All(screens, k => Assert.True(k.Remakes));
+        Assert.All(vehicles.SelectMany(v => v.Knobs).Where(k => !k.Name.Contains("windscreen")), k => Assert.False(k.Remakes));
+    }
+
+    [Fact]
+    public void A_seat_behind_the_drivers_place_is_offered_only_with_someone_at_the_wheel()
+    {
+        VehicleDefinition car = VehicleDefinition.Parse(Seats.Replace("\"reach\": 0.6", "\"reach\": 0.6, \"withDriver\": true"));
+
+        // A seat is offered to whoever stands at it; one marked so, only while another player drives.
+        Assert.False(car.Seats[0].WithDriver);
+        Assert.True(car.Seats[0].OfferedWhen(false));
+        Assert.True(car.Seats[0].OfferedWhen(true));
+        Assert.True(car.Seats[1].WithDriver);
+        Assert.False(car.Seats[1].OfferedWhen(false));
+        Assert.True(car.Seats[1].OfferedWhen(true));
+
+        // The moped's only seat is where the game offers its wheel.
+        string folder = Path.Combine(AppContext.BaseDirectory, "data", "vehicles");
+        VehicleDefinition moped = VehicleDefinition.Parse(File.ReadAllText(Path.Combine(folder, "jonnez.json")));
+        Assert.True(Assert.Single(moped.Seats).WithDriver);
+    }
+
     [Theory]
     [InlineData("\"name\": \"rear left\"", "\"name\": \"front\"", "two seats called 'front'")]
     [InlineData("\"name\": \"rear left\"", "\"name\": \"\"", "needs a name")]
     [InlineData("\"reach\": 0.6", "\"reach\": 0", "a reach from above 0")]
     [InlineData("\"belt\": \"handle\"", "\"belt\": \"rope\"", "it can be handle, buckle or none")]
+    [InlineData("\"reach\": 0.6", "\"reach\": 0.6, \"withDriver\": 1", "that is not true or false")]
     [InlineData(", \"beltPath\": \"Interior/Seatbelts\"", "", "names a belt without the driver's")]
     [InlineData("[-0.3, 0.02, -0.72]", "[-0.3, 0.02]", "as an array of 3 numbers")]
     public void A_seat_that_is_wrong_is_refused_with_the_reason(string from, string to, string expected)

@@ -25,6 +25,13 @@ namespace SummerSync.Unity.World
     /// The host says ("police/checkpoint": place, on) what its game has. A client's machine is paused for the session and
     /// taken, the game's way, through the same states: to the place's state (which moves the cops there and switches the
     /// checkpoint on) or to "State 3" (which switches it off).
+    ///
+    /// The place's state does not stop at "Cop1": when it is night in this game "Cop1" finishes at once, and with this
+    /// player within 1200 m of home "State 2" does too, so the same step that opened the checkpoint closes it in "State 3".
+    /// The host draws when its night ends, and a client's sun can be a moment behind: its checkpoint was then announced and
+    /// never seen. So what this game shows is compared with what the host said (<see cref="CheckpointRule"/>), when it is
+    /// said and every couple of seconds after, and a checkpoint the game closed by itself is switched on again where the
+    /// state left the police.
     /// </summary>
     internal sealed class PoliceSync
     {
@@ -33,6 +40,7 @@ namespace SummerSync.Unity.World
         private const string DriveEvent = "SSYNC POLICE";
         private const string OffState = "State 3";
         private const double SearchInterval = 2.0;
+        private const double CheckInterval = 2.0;
 
         // The three places, by their state and by the name of the object "RatsiaCurrent" points to, 1 up.
         private static readonly string[] Places = { "Airport", "Skihill", "Fields" };
@@ -52,8 +60,10 @@ namespace SummerSync.Unity.World
         private PausedMachine paused;
         private int toldPlace = -1;
         private int toldOn = -1;
-        private int shownPlace = -1;
-        private int shownOn = -1;
+        private int wantedPlace = -1;
+        private bool wantedOn;
+        private double nextCheck;
+        private int setRight;
 
         public PoliceSync(Logger log, NetworkManager manager)
         {
@@ -87,8 +97,9 @@ namespace SummerSync.Unity.World
                 found = false;
                 toldPlace = -1;
                 toldOn = -1;
-                shownPlace = -1;
-                shownOn = -1;
+                wantedPlace = -1;
+                wantedOn = false;
+                setRight = 0;
                 nextSearch = now;
             }
 
@@ -117,10 +128,18 @@ namespace SummerSync.Unity.World
 
             for (int i = 0; i < heard.Count; i++)
             {
-                Show(heard[i][0], heard[i][1] != 0);
+                wantedPlace = heard[i][0];
+                wantedOn = heard[i][1] != 0;
+                nextCheck = now + CheckInterval;
+                Show(true);
             }
 
             heard.Clear();
+            if (wantedPlace >= 0 && now >= nextCheck)
+            {
+                nextCheck = now + CheckInterval;
+                Show(false);
+            }
         }
 
         /// <summary>A client's machine goes on as its own, from where it is.</summary>
@@ -182,44 +201,80 @@ namespace SummerSync.Unity.World
         // The host: where its checkpoint is, and whether it is on.
         private void Tell()
         {
-            int at = 0;
-            GameObject placeObject = place.Value;
-
-            // Unity's null check is also true for a destroyed object.
-            if (placeObject != null)
-            {
-                at = Array.IndexOf(PlaceObjects, placeObject.name) + 1;
-            }
-
+            int at = PlaceHere();
             int on = checkpoints.activeSelf ? 1 : 0;
             if ((at != toldPlace || on != toldOn) && manager.Session.State == SessionState.Connected)
             {
                 toldPlace = at;
                 toldOn = on;
                 current.Set(Key, new[] { at, on });
-                log.Info(LogCategory.Fsm, "Police: " + (on == 1 && at > 0 ? "a checkpoint at " + Places[at - 1] : "no checkpoint") + " in this game; told.");
+                log.Info(LogCategory.Fsm, "Police: " + (on == 1 && at > 0 ? "a checkpoint at " + Places[at - 1] : "no checkpoint") + " in this game (its machine in '" + police.ActiveStateName + "'); told.");
             }
         }
 
-        // A client: its machine through the host's states, then paused again where they leave it.
-        private void Show(int at, bool on)
+        // A client: its machine through the host's states, then paused again where they leave it; and what the game's own
+        // gates undid on the way, done. "told": the host just said it; otherwise this is the look every couple of seconds.
+        private void Show(bool told)
         {
-            if (on && at >= 1 && at <= Places.Length)
+            CheckpointStep step = CheckpointRule.Step(wantedPlace, wantedOn, PlaceHere(), checkpoints.activeSelf, Places.Length);
+            if (step == CheckpointStep.None)
             {
-                if (at != shownPlace || shownOn != 1 || !checkpoints.activeSelf)
-                {
-                    Drive(Places[at - 1]);
-                    log.Info(LogCategory.Fsm, "Police: the host's checkpoint is at " + Places[at - 1] + "; here too.");
-                }
-            }
-            else if (shownOn != 0 || checkpoints.activeSelf)
-            {
-                Drive(OffState);
-                log.Info(LogCategory.Fsm, "Police: no checkpoint in the host's game; none here.");
+                return;
             }
 
-            shownPlace = at;
-            shownOn = on ? 1 : 0;
+            string was = "the machine in '" + police.ActiveStateName + "', the police at " + PlaceName(PlaceHere()) + ", the checkpoint " + (checkpoints.activeSelf ? "on" : "off");
+            string how;
+            if (step == CheckpointStep.ToOff)
+            {
+                Drive(OffState);
+                how = "no checkpoint in the host's game; none here";
+            }
+            else
+            {
+                how = "the host's checkpoint is at " + Places[wantedPlace - 1] + "; here too";
+                if (step == CheckpointStep.ToPlace)
+                {
+                    Drive(Places[wantedPlace - 1]);
+                }
+
+                if (!checkpoints.activeSelf)
+                {
+                    // Where the place's state left the police, as "Cop1" switches it on.
+                    checkpoints.SetActive(true);
+                    how += step == CheckpointStep.ToPlace
+                        ? " (this game's machine went on to '" + police.ActiveStateName + "' by its own night and closed it in the same step: switched on again)"
+                        : " (it was off here, the machine in '" + police.ActiveStateName + "': switched on)";
+                }
+            }
+
+            if (told)
+            {
+                log.Info(LogCategory.Fsm, "Police: " + how + ".");
+                return;
+            }
+
+            // Not said by the host now: something in this game undid it. Said the first times and then now and then.
+            setRight++;
+            if (setRight <= 3 || setRight % 30 == 0)
+            {
+                log.Warning(
+                    LogCategory.Fsm,
+                    "Police: this game's checkpoint was not as the host has it (" + was + "); " + how + ". " + setRight + " time(s) so far.");
+            }
+        }
+
+        // Where this game's police are, 1 up, by the object its machine points to; 0 if none.
+        private int PlaceHere()
+        {
+            GameObject placeObject = place.Value;
+
+            // Unity's null check is also true for a destroyed object.
+            return placeObject == null ? 0 : Array.IndexOf(PlaceObjects, placeObject.name) + 1;
+        }
+
+        private static string PlaceName(int at)
+        {
+            return at >= 1 && at <= Places.Length ? Places[at - 1] : "no place";
         }
 
         private void Drive(string state)
