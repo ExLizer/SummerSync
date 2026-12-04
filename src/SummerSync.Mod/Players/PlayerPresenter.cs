@@ -62,6 +62,10 @@ namespace SummerSync.Unity.Players
 
         private readonly List<Smoker> smokers = new List<Smoker>();
 
+        // The other players who are in the world, as of the last LateUpdate: where each is, and how many could not be placed.
+        private readonly List<Vector3> othersAt = new List<Vector3>();
+        private int othersUnplaced;
+
         /// <summary>Who looks like whom. Set by the driver; without it everyone is a capsule.</summary>
         public LookSync Looks { get; set; }
 
@@ -118,6 +122,28 @@ namespace SummerSync.Unity.Players
             get { return smokers; }
         }
 
+        /// <summary>
+        /// Adds the other players who are in the world, as of the last <see cref="LateUpdate"/>: where each is, and those
+        /// whose place this game does not know (no state yet, dead, or riding something it does not have).
+        /// </summary>
+        public int OthersUnplacedNow
+        {
+            get { return othersUnplaced; }
+        }
+
+        public void PlaceOthers(SummerSync.Core.Optimize.PlayerPlaces places)
+        {
+            for (int i = 0; i < othersAt.Count; i++)
+            {
+                places.AddOther(othersAt[i].x, othersAt[i].y, othersAt[i].z);
+            }
+
+            for (int i = 0; i < othersUnplaced; i++)
+            {
+                places.AddUnknownOther();
+            }
+        }
+
         /// <summary>Call when the driver starts and whenever Unity has loaded a level.</summary>
         public void OnLevelLoaded(string levelName)
         {
@@ -143,6 +169,8 @@ namespace SummerSync.Unity.Players
             }
 
             manager.SetLocalPlayer(localInWorld, localPose);
+            othersAt.Clear();
+            othersUnplaced = 0;
             smokers.Clear();
             if (localInWorld && localPose.Activity == PlayerActivity.Smoking)
             {
@@ -176,6 +204,21 @@ namespace SummerSync.Unity.Players
 
                 float viewInVehicle = shown.Yaw;
                 bool placed = shown.Parent >= PlayerPose.NpcParentBase ? Npcs != null && Npcs.ToWorld(ref shown) : vehicles.ToWorld(ref shown);
+
+                // Where the others in the world are, for whoever asks who is near what. One who died is where their game
+                // woke them, not where they are drawn: not placed.
+                if (remote.InWorld && !echo)
+                {
+                    if (remote.Visible && placed && !died)
+                    {
+                        othersAt.Add(new Vector3(shown.X, shown.Y, shown.Z));
+                    }
+                    else
+                    {
+                        othersUnplaced++;
+                    }
+                }
+
                 if ((!remote.Visible && !died) || !localInWorld || !placed)
                 {
                     PlayerAvatar hidden;

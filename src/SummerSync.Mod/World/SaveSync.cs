@@ -264,6 +264,12 @@ namespace SummerSync.Unity.World
         // happen, and the world is saved here or by the host.
         private void Pressed(PlayMakerFSM machine)
         {
+            // Whoever saves, the mod or the game on its way to the menu: nothing is asleep while the world is written.
+            if (!WorldSaver.Running)
+            {
+                Optimizer.WakeAllNow("a save was asked for");
+            }
+
             // Not while the mod runs the save: that is not the player pressing it.
             if (!inSession || WorldSaver.Running)
             {

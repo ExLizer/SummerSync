@@ -148,6 +148,8 @@ namespace SummerSync.Unity.World
                 return false;
             }
 
+            // What the optimizer has asleep wakes first: only running state machines are saved.
+            Optimizer.WakeAllNow("the world is about to be saved");
             button = from;
             done = saved;
             pending = true;

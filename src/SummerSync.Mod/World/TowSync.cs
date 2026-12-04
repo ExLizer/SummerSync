@@ -202,9 +202,14 @@ namespace SummerSync.Unity.World
             }
 
             hitch.ApplyAt = now + RetrySeconds;
-            hitch.Tries++;
             PlayMakerFSM machine = hitched ? hitch.Machine : hitch.Release;
             string state = hitched ? hitch.Definition.Attach : hitch.Definition.Release;
+
+            // A vehicle the optimizer has asleep takes no event: awake first.
+            if (machine != null)
+            {
+                Optimizer.Wake(machine.transform);
+            }
 
             // Unity's null check is also true for a destroyed object.
             if (machine == null || !machine.enabled || !machine.gameObject.activeInHierarchy)
@@ -218,6 +223,8 @@ namespace SummerSync.Unity.World
                 return;
             }
 
+            // Only a try the game heard counts towards giving the hitch up.
+            hitch.Tries++;
             try
             {
                 string eventName = EventPrefix + state;

@@ -76,6 +76,32 @@ namespace SummerSync.Unity
             importMusic = setting;
         }
 
+        private static SettingsCheckBox optimizerSetting;
+        private static bool optimizerAsked;
+
+        /// <summary>
+        /// Whether the player asked for the mod's optimizer: the mod's setting, off unless switched on, which the console
+        /// changes too ("ss optimize on"). In a build without the setting, what the console said, until the game closes.
+        /// </summary>
+        public static bool OptimizerWanted
+        {
+            get { return optimizerSetting != null ? optimizerSetting.GetValue() : optimizerAsked; }
+
+            set
+            {
+                optimizerAsked = value;
+                if (optimizerSetting != null && optimizerSetting.GetValue() != value)
+                {
+                    optimizerSetting.SetValue(value);
+                }
+            }
+        }
+
+        public static void UseOptimizerSetting(SettingsCheckBox setting)
+        {
+            optimizerSetting = setting;
+        }
+
         /// <summary>The key that opens the chat, as the player set it in the mod's keys; null before the settings exist.</summary>
         public static SettingsKeybind ChatKey { get; set; }
 

@@ -280,6 +280,12 @@ namespace SummerSync.Unity.Net
                 return;
             }
 
+            if (args.Length > 0 && (string.Equals(args[0], "optimize", System.StringComparison.OrdinalIgnoreCase) || string.Equals(args[0], "optimizar", System.StringComparison.OrdinalIgnoreCase)))
+            {
+                ModConsole.Print(Prefix + RuntimeDriver.Optimize(args));
+                return;
+            }
+
             if (args.Length > 0 && string.Equals(args[0], "chat", System.StringComparison.OrdinalIgnoreCase))
             {
                 ModConsole.Print(Prefix + RuntimeDriver.Chat(args.Length > 1 ? string.Join(" ", args, 1, args.Length - 1) : null));
@@ -319,6 +325,7 @@ namespace SummerSync.Unity.Net
                     ModConsole.Print(LookUsage);
                     ModConsole.Print(ChatUsage);
                     ModConsole.Print(ModsUsage);
+                    ModConsole.Print(World.Optimizer.Usage);
                     ModConsole.Print(ReportUsage);
                     ModConsole.Print(LobbyUsage);
                     ModConsole.Print(WorldsUsage);

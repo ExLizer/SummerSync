@@ -959,6 +959,12 @@ namespace SummerSync.Unity.Objects
             bool putAway = false;
             if (!item.Hidden && !item.Body.gameObject.activeInHierarchy)
             {
+                if (World.Optimizer.Holds(item.Body.gameObject))
+                {
+                    // Switched off by the mod's optimizer, not by the game: it is still there, and stays shared as it was.
+                    return;
+                }
+
                 if (!item.Transform.IsChildOf(player))
                 {
                     // Switched off by the game: eaten, drunk, used up.

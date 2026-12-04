@@ -333,6 +333,7 @@ namespace SummerSync.Unity.Vehicles
             /// <summary>Gives the copy its own physics, going on at the speed it was moved at.</summary>
             public void BeginContact(float step, System.Action<Tracked, Collision> hit)
             {
+                World.Optimizer.Wake(Root);
                 if (probe == null)
                 {
                     probe = Root.gameObject.AddComponent<VehicleContactProbe>();

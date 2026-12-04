@@ -1071,6 +1071,7 @@ namespace SummerSync.Unity.Vehicles
             }
 
             // Side on to the player, a little above the ground: it settles on its wheels.
+            World.Optimizer.Wake(root);
             root.position = localPlayer.position + (ahead * distance) + (Vector3.up * SummonAbove);
             root.rotation = Quaternion.LookRotation(Vector3.Cross(Vector3.up, ahead), Vector3.up);
             if (!body.isKinematic)
@@ -1623,6 +1624,7 @@ namespace SummerSync.Unity.Vehicles
                 vehicle.ToldTurn = turned;
             }
 
+            vehicle.RestTold = !awake;
             if (body.isKinematic)
             {
                 shared.Report(PoseOf(vehicle.Root), motion, awake);
@@ -2817,6 +2819,12 @@ namespace SummerSync.Unity.Vehicles
 
             public void StartFollowing()
             {
+                if (!Following)
+                {
+                    // What the optimizer holds asleep is whole again before another machine's word is shown on it.
+                    World.Optimizer.Wake(Root);
+                }
+
                 if (Following)
                 {
                     // The game's own state machines switch a vehicle's physics back on now and then. Not while a vehicle
@@ -3421,6 +3429,8 @@ namespace SummerSync.Unity.Vehicles
                 {
                     return;
                 }
+
+                World.Optimizer.Wake(Root);
 
                 if (seatLocked)
                 {

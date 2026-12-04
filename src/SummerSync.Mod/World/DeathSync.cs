@@ -356,6 +356,7 @@ namespace SummerSync.Unity.World
 
         private static void OnSaving()
         {
+            Optimizer.WakeAllNow("the game saves after a death");
             DeathSync sync = active;
             if (sync != null)
             {

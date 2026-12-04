@@ -65,6 +65,14 @@ namespace SummerSync.Unity
             importMusic = Settings.AddCheckBox("importMusic", "Import the songs of the game's Radio folder when the game opens", true, null, true);
             ModRuntime.UseMusicSetting(importMusic);
             openConsole = Settings.AddCheckBox("openConsole", "Open MSCLoader's console on the mod's warnings and errors", false, ApplySettings, true);
+
+            // The mod's own optimizer: off unless asked for. The label is made once, so it carries both languages.
+            ModRuntime.UseOptimizerSetting(Settings.AddCheckBox(
+                "optimizer",
+                "Optimizer: what is far from every player sleeps (not with MOP) / Optimizador: lo que está lejos de todos duerme (no con MOP)",
+                false,
+                null,
+                true));
             toggleOverlay = Keybind.Add("toggleOverlay", Edition.Developer ? "Toggle debug overlay" : "Toggle connection info", KeyCode.F8);
             ModRuntime.ChatKey = Keybind.Add("chat", "Chat: write a line (Enter sends, Esc closes)", Players.ChatBox.DefaultKey);
             ModRuntime.ReportKey = Keybind.Add("report", "Report a bug (also in the Esc menu)", Reports.ReportWindow.DefaultKey);
@@ -111,10 +119,13 @@ namespace SummerSync.Unity
                 showOverlay.SetValue(!showOverlay.GetValue());
             }
 
+            FrameProbe.Enter();
             if (frameRate.Tick(Time.unscaledDeltaTime))
             {
                 overlay.SetText(BuildOverlayText());
             }
+
+            FrameProbe.Leave(FrameProbe.Phase.Overlay);
         }
 
         private void OnGui()
@@ -123,7 +134,9 @@ namespace SummerSync.Unity
 
             if (showOverlay == null || showOverlay.GetValue())
             {
+                FrameProbe.Enter();
                 overlay.Draw();
+                FrameProbe.Leave(FrameProbe.Phase.Overlay);
             }
         }
 

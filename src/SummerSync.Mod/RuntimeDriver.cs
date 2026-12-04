@@ -128,6 +128,8 @@ namespace SummerSync.Unity
         private bool televisionFailed;
         private SpeechSync speech;
         private bool speechFailed;
+        private Optimizer optimizer;
+        private bool optimizerFailed;
 
         // The session whose checksums have this world's sections (Fase 8).
         private ChecksumReplication checksFor;
@@ -658,6 +660,46 @@ namespace SummerSync.Unity
             }
         }
 
+        /// <summary>The "ss optimize" console command. See <see cref="Optimizer.Command"/>.</summary>
+        public static string Optimize(string[] args)
+        {
+            // Unity's null check is also true for an object that has been destroyed.
+            if (current == null || current.optimizer == null)
+            {
+                return "The mod is not running yet.";
+            }
+
+            if (current.optimizerFailed)
+            {
+                return "The optimizer failed and is off until the main menu loads again (see the log).";
+            }
+
+            try
+            {
+                return current.optimizer.Command(args, current.playersFailed || HostWorld.InMenu ? null : current.players.LocalPlayer, current.playersFailed ? null : current.players);
+            }
+            catch (Exception exception)
+            {
+                current.DisableOptimizer(exception);
+                return "The optimizer failed: " + exception.Message;
+            }
+        }
+
+        // The optimizer stands or falls by itself: whatever it had switched off comes back on.
+        private void DisableOptimizer(Exception exception)
+        {
+            optimizerFailed = true;
+            ModRuntime.Log.Error(LogCategory.General, "The optimizer failed; it is off until the main menu loads again, with everything it had switched off back on. " + exception);
+            try
+            {
+                optimizer.Release();
+            }
+            catch (Exception)
+            {
+                // Whatever broke may break the clean-up too.
+            }
+        }
+
         /// <summary>The "ss car" console command. See <see cref="VehiclePresenter.Report"/>.</summary>
         public static string CarReport()
         {
@@ -754,7 +796,8 @@ namespace SummerSync.Unity
             heist = new PokerHeistSync(ModRuntime.Log, ModRuntime.Network.Manager, ropes, objects);
             dentsFailed = !DentSync.Working;
             frameMeter = new FrameMeter(ModRuntime.Log);
-            report = new ReportWindow(ModRuntime.Log, ModRuntime.Network.Manager, local => SessionSnapshot.Write(ModRuntime.Network.Manager, vehicles, objects, local));
+            optimizer = new Optimizer(ModRuntime.Log, ModRuntime.Network.Manager) { Vehicles = vehicles };
+            report = new ReportWindow(ModRuntime.Log, ModRuntime.Network.Manager, local => SessionSnapshot.Write(ModRuntime.Network.Manager, vehicles, objects, optimizerFailed ? null : optimizer, local));
             players.OnLevelLoaded(Application.loadedLevelName);
             HostWorld.OnLevelLoaded(Application.loadedLevelName);
             StartCoroutine(AfterEveryPhysicsStep());
@@ -768,11 +811,13 @@ namespace SummerSync.Unity
             for (;;)
             {
                 yield return afterPhysics;
+                FrameProbe.AfterPhysics();
                 if (vehiclesFailed || playersFailed)
                 {
                     continue;
                 }
 
+                FrameProbe.Enter();
                 frameMeter.Start(ModRuntime.Network.Now);
                 try
                 {
@@ -784,6 +829,7 @@ namespace SummerSync.Unity
                 }
 
                 frameMeter.Add(FrameMeter.Part.Physics, ModRuntime.Network.Now);
+                FrameProbe.Leave(FrameProbe.Phase.AfterPhysics);
             }
         }
 
@@ -812,6 +858,14 @@ namespace SummerSync.Unity
         }
 
         private void Update()
+        {
+            FrameProbe.FrameStart();
+            FrameProbe.Enter();
+            UpdateParts();
+            FrameProbe.Leave(FrameProbe.Phase.Update);
+        }
+
+        private void UpdateParts()
         {
             MeterFrame();
             if (!pickerFailed && Input.GetKeyDown(CharacterPicker.Key))
@@ -1018,14 +1072,15 @@ namespace SummerSync.Unity
         // is carried along.
         private void FixedUpdate()
         {
-            if (vehiclesFailed || playersFailed)
+            FrameProbe.Enter();
+            if (!vehiclesFailed && !playersFailed)
             {
-                return;
+                frameMeter.Start(ModRuntime.Network.Now);
+                FixedUpdateParts();
+                frameMeter.Add(FrameMeter.Part.Physics, ModRuntime.Network.Now);
             }
 
-            frameMeter.Start(ModRuntime.Network.Now);
-            FixedUpdateParts();
-            frameMeter.Add(FrameMeter.Part.Physics, ModRuntime.Network.Now);
+            FrameProbe.Leave(FrameProbe.Phase.FixedUpdate);
         }
 
         private void FixedUpdateParts()
@@ -1099,8 +1154,30 @@ namespace SummerSync.Unity
         // others are placed right before the camera renders.
         private void LateUpdate()
         {
+            FrameProbe.Enter();
+            LateUpdateAll();
+            FrameProbe.Leave(FrameProbe.Phase.LateUpdate);
+        }
+
+        private void LateUpdateAll()
+        {
             frameMeter.Start(ModRuntime.Network.Now);
             LateUpdateParts();
+
+            // After everything that shares the world: the optimizer looks at where the players were just placed.
+            if (!optimizerFailed)
+            {
+                try
+                {
+                    optimizer.LateUpdate(ModRuntime.Network.Now, playersFailed || HostWorld.InMenu ? null : players.LocalPlayer, playersFailed ? null : players);
+                }
+                catch (Exception exception)
+                {
+                    DisableOptimizer(exception);
+                }
+            }
+
+            FrameMeter.Mark("optimizer.LateUpdate");
             if (!reportFailed)
             {
                 try
@@ -2292,6 +2369,13 @@ namespace SummerSync.Unity
 
         private void OnGUI()
         {
+            FrameProbe.Enter();
+            OnGuiAll();
+            FrameProbe.Leave(FrameProbe.Phase.Gui);
+        }
+
+        private void OnGuiAll()
+        {
             DrawScreens();
             if (!reportFailed)
             {
@@ -2534,7 +2618,24 @@ namespace SummerSync.Unity
             else if (leftMainMenu)
             {
                 // Only a return counts: a driver created while the menu itself is loading must not react to it.
+                ReleaseOptimizer();
                 ModRuntime.Network.Shutdown("returning to the main menu");
+            }
+        }
+
+        // The world is gone, or about to be: nothing stays switched off, and no measurement goes on.
+        private void ReleaseOptimizer()
+        {
+            try
+            {
+                if (optimizer != null)
+                {
+                    optimizer.Release();
+                }
+            }
+            catch (Exception exception)
+            {
+                ModRuntime.Log.Warning(LogCategory.General, "Letting go of the optimizer failed: " + exception.Message);
             }
         }
 
@@ -2545,6 +2646,7 @@ namespace SummerSync.Unity
 
         private void OnDestroy()
         {
+            ReleaseOptimizer();
             if (report != null)
             {
                 report.Dispose();

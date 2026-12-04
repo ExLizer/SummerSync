@@ -29,7 +29,7 @@ namespace SummerSync.Unity.Reports
     internal static class SessionSnapshot
     {
         /// <summary>The snapshot; every part on its own, so that one that fails says so and the rest are still there.</summary>
-        public static string Write(NetworkManager manager, VehiclePresenter vehicles, ObjectPresenter objects, Transform localPlayer)
+        public static string Write(NetworkManager manager, VehiclePresenter vehicles, ObjectPresenter objects, Optimizer optimizer, Transform localPlayer)
         {
             var text = new StringBuilder(16 * 1024);
             text.Append("SummerSync bug report: the session as this game had it\n");
@@ -47,6 +47,17 @@ namespace SummerSync.Unity.Reports
                 Indent(text, world.ToString());
             });
             Part(text, "mods", () => ModNotices.AppendSnapshot(text, manager));
+            Part(text, "the optimizer", () =>
+            {
+                if (optimizer == null)
+                {
+                    text.Append("Optimizer: failed in this world; off.\n");
+                }
+                else
+                {
+                    optimizer.AppendSnapshot(text, localPlayer);
+                }
+            });
             Part(text, "players", () => Players(text, manager, localPlayer));
             Part(text, "vehicles", () => vehicles.Snapshot(text, localPlayer));
             Part(text, "loose objects", () => objects.Snapshot(text, localPlayer));

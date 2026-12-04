@@ -82,6 +82,8 @@ namespace SummerSync.Unity
         /// </summary>
         public static void Mark(string name)
         {
+            // While a measurement counts frames, the time since the mark before goes to the same name.
+            FrameProbe.Mark(name);
             FrameMeter meter = current;
             if (meter == null)
             {
