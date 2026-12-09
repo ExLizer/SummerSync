@@ -94,6 +94,24 @@ namespace SummerSync.Unity.Objects
         private const float FreezeRest = 0.01f;
         private const int FreezesLogged = 5;
 
+        // MOP and MOP - Revival put this component on the loose things they switch off (SetActive(false)) far from the player
+        // and back on near it (75 m by default, 50 or 20 in their performance mode).
+        private const string OtherOptimizerThing = "MOP.Items.ItemBehaviour";
+
+        // Nearer than this to the local player, a thing switched off is the game's doing (eaten, drunk), whatever it carries.
+        private const float OffElsewhereBeyond = 15f;
+        private const int OffElsewhereLogged = 3;
+        private const int SwitchedOffLogged = 30;
+
+        // The measurements of what this game simulates (Watch): how fast up, relative to a vehicle it is in, is a launch; how
+        // far and how fast from one look to the next is a move that no physics makes; how long between looks still counts.
+        private const float LaunchUp = 8f;
+        private const float MovedFar = 10f;
+        private const float MovedFast = 150f;
+        private const double WatchGap = 1.0;
+        private const double LaunchSaidEvery = 10.0;
+        private const int WatchLinesLogged = 30;
+
         // A thing the mod puts more than this far from where this game showed it, in one go, is named in the log with what
         // put it there ("Jump:"), so that a thing seen to jump back somewhere can be told from the log; so many a session, and
         // then only counted.
@@ -191,6 +209,9 @@ namespace SummerSync.Unity.Objects
         private bool firstScanDone;
         private int frame;
         private int freezes;
+        private int offElsewhere;
+        private int switchedOff;
+        private int watchLines;
         private int pushedLongSaid;
         private int jumps;
 
@@ -479,6 +500,7 @@ namespace SummerSync.Unity.Objects
 
                 GameObject thing = item.Transform.gameObject;
                 Restore(item);
+                item.ThrownAway = true;
                 PlayMakerFSM use = GarbageMachine(thing);
                 if (use != null)
                 {
@@ -964,20 +986,51 @@ namespace SummerSync.Unity.Objects
             bool putAway = false;
             if (!item.Hidden && !item.Body.gameObject.activeInHierarchy)
             {
-                if (World.Optimizer.Holds(item.Body.gameObject))
+                if (World.Optimizer.Holds(item.Body.gameObject) || item.OffElsewhere)
                 {
-                    // Switched off by the mod's optimizer, not by the game: it is still there, and stays shared as it was.
+                    // Switched off by the mod's optimizer, or by another mod's, not by the game: it is still there, and stays
+                    // shared as it was.
                     return;
                 }
 
                 if (!item.Transform.IsChildOf(player))
                 {
+                    if (!item.ThrownAway && SwitchedOffElsewhere(item))
+                    {
+                        // Forgotten, the other games were told it was gone and hid their copies, and switched back on it was
+                        // shared again under a new number: toolboxes left at home vanished for a guest each time the host drove
+                        // off with MOP (seen in a report).
+                        item.OffElsewhere = true;
+                        if (offElsewhere++ < OffElsewhereLogged)
+                        {
+                            log.Info(
+                                LogCategory.Authority,
+                                "'" + item.Shared.Name + "' (object " + item.Shared.Id + ") was switched off " + Format((item.Transform.position - player.position).magnitude)
+                                + " m from this game's player by another mod (MOP's or MOP - Revival's '" + OtherOptimizerThing + "'): it is still there, so it stays shared as it was"
+                                + (offElsewhere == OffElsewhereLogged ? " (no more of these lines this session)." : "."));
+                        }
+
+                        return;
+                    }
+
                     // Switched off by the game: eaten, drunk, used up.
+                    if (switchedOff++ < SwitchedOffLogged)
+                    {
+                        log.Info(
+                            LogCategory.Authority,
+                            "'" + item.Shared.Name + "' (object " + item.Shared.Id + ") was switched off by this game " + Format((item.Transform.position - player.position).magnitude)
+                            + " m from its player (eaten, drunk, used up): no longer shared" + (switchedOff == SwitchedOffLogged ? " (no more of these lines this session)." : "."));
+                    }
+
                     Forget(item, index);
                     return;
                 }
 
                 putAway = true;
+            }
+            else if (item.OffElsewhere)
+            {
+                item.OffElsewhere = false;
             }
 
             if (putAway != item.PutAway)
@@ -1041,10 +1094,13 @@ namespace SummerSync.Unity.Objects
                     break;
 
                 case BodyRole.Follow:
+                    // Put where its owner has it: a look from before does not say what this game did to it.
+                    item.WatchedAt = 0.0;
                     Follow(item, shared);
                     break;
 
                 default:
+                    item.WatchedAt = 0.0;
                     Restore(item);
                     break;
             }
@@ -1086,6 +1142,70 @@ namespace SummerSync.Unity.Objects
         private static string Whose(SharedBody shared)
         {
             return !shared.HasId ? "not shared yet" : shared.Role == BodyRole.Simulate ? "simulated here" : "player " + shared.Owner + "'s" + (shared.Held ? ", in hand there" : string.Empty);
+        }
+
+        // Whether another optimizer switched the thing off: far from the local player, and with its component on it.
+        private bool SwitchedOffElsewhere(Tracked item)
+        {
+            if (!Farther(item, OffElsewhereBeyond))
+            {
+                return false;
+            }
+
+            MonoBehaviour[] parts = item.Body.GetComponents<MonoBehaviour>();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                // Unity's null check is also true for a script whose class is missing.
+                if (parts[i] != null && parts[i].GetType().FullName == OtherOptimizerThing)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Measurements of a thing this game simulates, for reports with no line to say why: one its physics sends up fast with
+        // no hand on it (things flew around a host who rode a moped as a passenger), and one that is far from where it was a
+        // moment ago without a hand-over having put it there (a beer case bought at the counter was gone two minutes later).
+        private void Watch(Tracked item, SharedBody shared, Vector3 at, Vector3 velocity)
+        {
+            double since = frameNow - item.WatchedAt;
+            if (watchLines < WatchLinesLogged && item.WatchedAt > 0.0 && since > 0.0 && since <= WatchGap)
+            {
+                float moved = (at - item.WatchedFrom).magnitude;
+                if (moved > MovedFar && moved / since > MovedFast)
+                {
+                    watchLines++;
+                    log.Info(
+                        LogCategory.Authority,
+                        "Moved: '" + shared.Name + "' (object " + shared.Id + "), simulated here, is " + Format(moved) + " m from where it was "
+                        + Format((float)since) + " s before: from (" + Format(item.WatchedFrom.x) + ", " + Format(item.WatchedFrom.y) + ", " + Format(item.WatchedFrom.z)
+                        + ") to (" + Format(at.x) + ", " + Format(at.y) + ", " + Format(at.z) + "), " + (player == null ? "?" : Format((at - player.position).magnitude)) + " m from the player; nearest vehicle: "
+                        + vehicles.NearestFor(at) + (watchLines == WatchLinesLogged ? " (no more of these lines this session)." : "."));
+                }
+            }
+
+            if (watchLines < WatchLinesLogged && !shared.Held && velocity.y > LaunchUp && frameNow >= item.LaunchSaidAt + LaunchSaidEvery)
+            {
+                ushort carrier;
+                Transform carrierRoot;
+                Vector3 relative = vehicles.TryGetCarrier(at, out carrier, out carrierRoot) ? velocity - vehicles.VelocityAt(carrier, at) : velocity;
+                if (relative.y > LaunchUp)
+                {
+                    watchLines++;
+                    item.LaunchSaidAt = frameNow;
+                    log.Info(
+                        LogCategory.Authority,
+                        "Launched: '" + shared.Name + "' (object " + shared.Id + "), simulated here and in no hand, goes up at " + Format(relative.y) + " m/s ("
+                        + Format(relative.magnitude) + " m/s in all" + (carrierRoot == null ? string.Empty : ", relative to '" + carrierRoot.name + "' it is in") + ") at ("
+                        + Format(at.x) + ", " + Format(at.y) + ", " + Format(at.z) + "), " + (player == null ? "?" : Format((at - player.position).magnitude)) + " m from the player; nearest vehicle: "
+                        + vehicles.NearestFor(at) + (watchLines == WatchLinesLogged ? " (no more of these lines this session)." : "."));
+                }
+            }
+
+            item.WatchedFrom = at;
+            item.WatchedAt = frameNow;
         }
 
         // Whether the thing is farther than that from the local player (never, without one).
@@ -1228,6 +1348,7 @@ namespace SummerSync.Unity.Objects
                 }
 
                 item.Quiet = false;
+                item.WatchedAt = 0.0;
             }
             else if (started && live && rode != 0)
             {
@@ -1290,6 +1411,7 @@ namespace SummerSync.Unity.Objects
             ushort carrier;
             Transform carrierRoot;
             Vector3 at = item.Transform.position;
+            Watch(item, shared, at, new Vector3(motion.VX, motion.VY, motion.VZ));
             if ((awake || shared.Held) && vehicles.TryGetCarrier(at, out carrier, out carrierRoot))
             {
                 Quaternion toVehicle = Quaternion.Inverse(carrierRoot.rotation);
@@ -1976,6 +2098,19 @@ namespace SummerSync.Unity.Objects
 
             /// <summary>A take-over that waits while it is held far away has been named in the log.</summary>
             public bool HandOffNoted { get; set; }
+
+            /// <summary>Switched off far from the local player by another optimizer (MOP): still there, still shared as it was.</summary>
+            public bool OffElsewhere { get; set; }
+
+            /// <summary>Eaten or thrown away in another game, and sent the game's way here: switched off, it is gone.</summary>
+            public bool ThrownAway { get; set; }
+
+            /// <summary>Where and when the watch of what this game simulates last looked at it (0: not since a hand-over).</summary>
+            public Vector3 WatchedFrom { get; set; }
+
+            public double WatchedAt { get; set; }
+
+            public double LaunchSaidAt { get; set; } = double.NegativeInfinity;
 
             public bool AtRest { get; set; }
 

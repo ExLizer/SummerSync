@@ -3,6 +3,7 @@
   "name": "rally1",
   "root": "RALLY",
   "path": "RallyCars/RALLYCAR1",
+  "alsoPaths": ["NPCStartPosSaturday/RALLYCAR1", "NPCStartPosSunday/RALLYCAR1"],
   "moves": "car",
   "off": ["Shifting", "Throttle", "Steering", "Navigation", "Passing", "Brakezones", "Timing", "Disable"],
   "offElsewhere": [{ "path": "RALLY/RallyCars", "fsm": "AIdrivers" }]

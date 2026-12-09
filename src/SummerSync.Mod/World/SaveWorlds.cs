@@ -422,7 +422,7 @@ namespace SummerSync.Unity.World
                     return null;
                 }
 
-                return current == null ? InfoOf(GameWorld()) : current.Info;
+                return current == null ? InfoOf(null) : current.Info;
             }
         }
 
@@ -623,9 +623,21 @@ namespace SummerSync.Unity.World
                 return world.Info;
             }
 
-            ulong hash = Fnv1a.Hash64(System.Text.Encoding.UTF8.GetBytes(gameFolder.ToLowerInvariant()));
-            return Normal(Path.Combine(infoRoot, GameKeyPrefix + hash.ToString("x16", CultureInfo.InvariantCulture).Substring(0, 8)));
+            // Asked for every frame (the host's book of guests): worked out once for each pair of folders.
+            if (gameInfo == null || !string.Equals(gameInfoRoot, infoRoot, StringComparison.Ordinal) || !string.Equals(gameInfoFolder, gameFolder, StringComparison.Ordinal))
+            {
+                ulong hash = Fnv1a.Hash64(System.Text.Encoding.UTF8.GetBytes(gameFolder.ToLowerInvariant()));
+                gameInfo = Normal(Path.Combine(infoRoot, GameKeyPrefix + hash.ToString("x16", CultureInfo.InvariantCulture).Substring(0, 8)));
+                gameInfoRoot = infoRoot;
+                gameInfoFolder = gameFolder;
+            }
+
+            return gameInfo;
         }
+
+        private static string gameInfo;
+        private static string gameInfoRoot;
+        private static string gameInfoFolder;
 
         private static void Read(SavedWorld world)
         {

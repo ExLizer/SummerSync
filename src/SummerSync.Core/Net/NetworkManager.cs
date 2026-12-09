@@ -67,6 +67,9 @@ namespace SummerSync.Core.Net
         /// </summary>
         public event Action<NetworkMode, DisconnectReason, string> Stopped;
 
+        /// <summary>As host: a player asked to join and was turned away (<see cref="NetSession.Refused"/>).</summary>
+        public event Action<RefusedJoin> Refused;
+
         /// <summary>Must be set before starting a session, and be identical on both ends.</summary>
         public string ModVersion { get; set; }
 
@@ -507,9 +510,19 @@ namespace SummerSync.Core.Net
             // Only the local end can be told to go away by someone else. It is torn down after the update that
             // reported it, not from inside the session's own packet processing.
             local.Session.Disconnected += OnDisconnected;
+            local.Session.Refused += OnRefused;
             if (!conditions.IsPerfect)
             {
                 log.Warning(LogCategory.Net, "The network simulator is on: " + NetworkStatus.DescribeConditions(conditions) + ".");
+            }
+        }
+
+        private void OnRefused(RefusedJoin refused)
+        {
+            Action<RefusedJoin> handler = Refused;
+            if (handler != null)
+            {
+                handler(refused);
             }
         }
 

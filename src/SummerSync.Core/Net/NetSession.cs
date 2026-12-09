@@ -184,6 +184,9 @@ namespace SummerSync.Core.Net
 
         public event Action<PlayerInfo, DisconnectReason> PlayerLeft;
 
+        /// <summary>On the host: a player asked to join and was turned away (another build of the mod or the game, a full session).</summary>
+        public event Action<RefusedJoin> Refused;
+
         /// <summary>A game message arrived: sender's player id, payload (first byte is its type), reliable or not.</summary>
         public event Action<byte, byte[], bool> MessageReceived;
 
@@ -566,19 +569,19 @@ namespace SummerSync.Core.Net
 
             if (protocol != Protocol.Version)
             {
-                Reject(peer, clientSalt, name, DisconnectReason.ProtocolMismatch, "Host speaks protocol " + Protocol.Version + ", you speak " + protocol + ".");
+                Reject(peer, clientSalt, name, DisconnectReason.ProtocolMismatch, "Host speaks protocol " + Protocol.Version + ", you speak " + protocol + ".", modVersion);
             }
             else if (modVersion != config.ModVersion)
             {
-                Reject(peer, clientSalt, name, DisconnectReason.ModVersionMismatch, "Host runs SummerSync " + config.ModVersion + ", you run " + modVersion + ". Every player needs the same build of the mod.");
+                Reject(peer, clientSalt, name, DisconnectReason.ModVersionMismatch, "Host runs SummerSync " + config.ModVersion + ", you run " + modVersion + ". Every player needs the same build of the mod.", modVersion);
             }
             else if (gameVersion != config.GameVersion)
             {
-                Reject(peer, clientSalt, name, DisconnectReason.GameVersionMismatch, "Host runs game version " + config.GameVersion + ", you run " + gameVersion + ".");
+                Reject(peer, clientSalt, name, DisconnectReason.GameVersionMismatch, JoinRefusalText.GameRefusal(config.GameVersion, gameVersion), gameVersion);
             }
             else if (players.Count >= config.MaxPlayers)
             {
-                Reject(peer, clientSalt, name, DisconnectReason.ServerFull, "The session is full (" + config.MaxPlayers + " players).");
+                Reject(peer, clientSalt, name, DisconnectReason.ServerFull, "The session is full (" + config.MaxPlayers + " players).", string.Empty);
             }
             else
             {
@@ -613,15 +616,17 @@ namespace SummerSync.Core.Net
             throw new InvalidOperationException("No free player id.");
         }
 
-        private void Reject(ulong peer, ulong clientSalt, string name, DisconnectReason reason, string text)
+        // The text is for the one turned away ("you" are them). Their build is what the host shows of what differs.
+        private void Reject(ulong peer, ulong clientSalt, string name, DisconnectReason reason, string text, string theirs)
         {
-            log.Warning(LogCategory.Net, "Rejected '" + name + "' (peer " + peer + "): " + reason + ". " + text);
+            log.Warning(LogCategory.Net, "Rejected '" + name + "' (peer " + peer + "): " + reason + ". Told them: " + text);
             control.Reset();
             control.WriteByte(Protocol.ConnectReject);
             control.WriteUInt64(clientSalt);
             control.WriteByte((byte)reason);
             control.WriteString(text);
             transport.Send(peer, control.Buffer, control.Length);
+            Raise(Refused, new RefusedJoin(name, reason, theirs));
         }
 
         private void SendAccept(Remote remote)

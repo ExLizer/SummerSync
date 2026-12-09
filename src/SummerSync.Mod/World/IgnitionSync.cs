@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using HutongGames.PlayMaker;
 using MSCLoader;
@@ -37,6 +38,14 @@ namespace SummerSync.Unity.World
     internal sealed class IgnitionSync
     {
         private const string StartState = "Start engine";
+
+        // The state in which the game turns the key to crank. It switches off what the key's first notch lit and nothing
+        // else does before the engine runs (dump of 2026-12-09: the battery lamp of the van, the Ferndale and the Gifu).
+        private const string TurnKeyState = "Turn key";
+
+        // For how long after an engine started on the machine that simulates it a stop is written down with what its
+        // drivetrain had in the last frame it ran.
+        private const double StallSeconds = 2.0;
 
         // Where the Satsuma's starter goes from "Start engine" before it runs (dump of 2026-10-14: 0.3 s in "Start
         // engine", 0.2 s here).
@@ -130,6 +139,7 @@ namespace SummerSync.Unity.World
                 var engine = new Engine
                 {
                     Root = root, Label = what, Starter = starter, RunningState = definition.RunningState, KeyIndex = -1, AccIndex = -1, MotorIndex = -1, StartingIndex = -1,
+                    Drivetrain = root.GetComponent<Drivetrain>(), Controller = root.GetComponent<AxisCarController>(),
                 };
                 Transform detail = definition.DetailPath == null ? null : root.Find(definition.DetailPath);
                 engine.Detail = detail == null ? null : detail.gameObject;
@@ -374,6 +384,7 @@ namespace SummerSync.Unity.World
             if (!engine.Simulated)
             {
                 engine.Simulated = true;
+                engine.SimulatedAt = now;
                 engine.Refused = false;
                 if (engine.CrankShown)
                 {
@@ -442,10 +453,24 @@ namespace SummerSync.Unity.World
             }
 
             vehicles.SetEngine(engine.Root, running);
+            if (running && now < engine.RanAt + StallSeconds)
+            {
+                Read(engine);
+            }
+
             if (running != engine.Reported)
             {
                 engine.Reported = running;
                 log.Info(LogCategory.Fsm, "The engine of '" + engine.Label + "' " + (running ? "runs" : "stopped") + ", on this machine, which simulates it.");
+                if (running)
+                {
+                    engine.RanAt = now;
+                    Read(engine);
+                }
+                else if (now < engine.RanAt + StallSeconds && engine.LastRun != null)
+                {
+                    Stalled(engine, now, starterState);
+                }
             }
 
             if (engine.KeyTurned != null)
@@ -604,6 +629,7 @@ namespace SummerSync.Unity.World
                 }
 
                 engine.ShutOff.Value = false;
+                TurnKey(engine);
                 engine.Starter.SendEvent(RunEvent);
             }
             catch (Exception exception)
@@ -614,6 +640,106 @@ namespace SummerSync.Unity.World
                     log.Warning(LogCategory.Fsm, "Could not start the engine of '" + engine.Label + "' for show: " + exception.Message);
                 }
             }
+        }
+
+        // On its way to running the game's starter goes through the state that turns the key, and that state switches off
+        // what the key's first notch lit. Taken to "Start engine" from the first notch, or from a crank that gave up, it
+        // would leave that on while the engine runs: the van's battery lamp stayed lit for a guest while the host drove.
+        // What that state switches off is done here, read from the state itself, and only that: its sound and its wait
+        // for the mouse are not. Whatever the states after it switch on again they still do, as in the game.
+        private void TurnKey(Engine engine)
+        {
+            FsmState state = engine.Starter.GetState(TurnKeyState);
+            FsmStateAction[] actions = state == null ? null : state.Actions;
+            StringBuilder done = null;
+            for (int a = 0; actions != null && a < actions.Length; a++)
+            {
+                var action = actions[a] as HutongGames.PlayMaker.Actions.ActivateGameObject;
+                if (action == null || !action.Enabled || action.everyFrame || action.resetOnExit || action.activate == null || action.activate.Value)
+                {
+                    continue;
+                }
+
+                FsmOwnerDefault owner = action.gameObject;
+                GameObject target = owner == null ? null
+                    : owner.OwnerOption == OwnerDefaultOption.UseOwner ? engine.Starter.gameObject
+                    : owner.GameObject == null ? null : owner.GameObject.Value;
+                if (target == null || !target.activeSelf)
+                {
+                    continue;
+                }
+
+                bool recursive = action.recursive != null && action.recursive.Value;
+                SwitchOff(target.transform, recursive);
+                done = done == null ? new StringBuilder() : done.Append(", ");
+                done.Append(target.name);
+            }
+
+            if (done != null)
+            {
+                log.Info(
+                    LogCategory.Fsm,
+                    "The starter of '" + engine.Label + "' is taken to '" + StartState + "' from '" + engine.Starter.ActiveStateName + "', past the turn of the key: "
+                    + "what the game switches off there is switched off here too (" + done + ").");
+            }
+        }
+
+        private static void SwitchOff(Transform target, bool recursive)
+        {
+            target.gameObject.SetActive(false);
+            for (int i = 0; recursive && i < target.childCount; i++)
+            {
+                SwitchOff(target.GetChild(i), true);
+            }
+        }
+
+        // What the drivetrain has while an engine that started a moment ago runs, so that a stop right after it can say
+        // why: on the Satsuma a stop under 100 rpm, a gear in, the engine's torque or power at 0.
+        private static void Read(Engine engine)
+        {
+            Drivetrain drivetrain = engine.Drivetrain;
+            if (drivetrain == null)
+            {
+                return;
+            }
+
+            DriveReading reading = engine.LastRun ?? new DriveReading();
+            reading.Rpm = drivetrain.rpm;
+            reading.MinRpm = drivetrain.minRPM;
+            reading.Gear = drivetrain.gear;
+            reading.Neutral = drivetrain.neutral;
+            reading.Clutch = drivetrain.clutch != null ? drivetrain.clutch.GetClutchPosition() : -1f;
+            reading.MaxTorque = drivetrain.maxTorque;
+            reading.MaxPower = drivetrain.maxPower;
+            reading.Friction = drivetrain.engineFrictionFactor;
+            reading.CanStall = drivetrain.canStall;
+            reading.On = drivetrain.enabled;
+            reading.ClutchInput = engine.Controller != null ? engine.Controller.clutchInput : -1f;
+            reading.Throttle = engine.Controller != null ? engine.Controller.throttle : -1f;
+            reading.ShutOff = engine.ShutOff.Value;
+            engine.LastRun = reading;
+        }
+
+        // A measurement: a player whose engine stopped right after it started on a vehicle that another player drove before.
+        private void Stalled(Engine engine, double now, string starterState)
+        {
+            DriveReading run = engine.LastRun;
+            var text = new StringBuilder();
+            text.Append("Stall: the engine of '").Append(engine.Label).Append("' stopped ").Append(Number(now - engine.RanAt))
+                .Append(" s after it started, on this machine, which simulates it (for ").Append(Number(now - engine.SimulatedAt))
+                .Append(" s); its starter in '").Append(starterState).Append("'").Append(engine.StopShown ? ", stopped by this mod" : string.Empty)
+                .Append(". In the last frame it ran: told to stop ").Append(run.ShutOff ? "yes" : "no").Append(", ")
+                .Append(Number(run.Rpm)).Append(" rpm (idles at ").Append(Number(run.MinRpm)).Append("), gear ").Append(run.Gear)
+                .Append(" (neutral is ").Append(run.Neutral).Append("), clutch ").Append(Number(run.Clutch)).Append(" (pedal ")
+                .Append(Number(run.ClutchInput)).Append("), throttle ").Append(Number(run.Throttle)).Append(", torque ")
+                .Append(Number(run.MaxTorque)).Append(", power ").Append(Number(run.MaxPower)).Append(", friction ").Append(Number(run.Friction))
+                .Append(", can stall ").Append(run.CanStall ? "yes" : "no").Append(", drivetrain ").Append(run.On ? "on" : "off").Append('.');
+            log.Info(LogCategory.Fsm, text.ToString());
+        }
+
+        private static string Number(double value)
+        {
+            return value.ToString("0.##", CultureInfo.InvariantCulture);
         }
 
         // Makes the game put the key in and turn it, or take it out, with what it does on the dashboard then.
@@ -703,10 +829,52 @@ namespace SummerSync.Unity.World
             }
         }
 
+        /// <summary>What a vehicle's drivetrain and controls had in one frame.</summary>
+        private sealed class DriveReading
+        {
+            public float Rpm { get; set; }
+
+            public float MinRpm { get; set; }
+
+            public int Gear { get; set; }
+
+            public int Neutral { get; set; }
+
+            public float Clutch { get; set; }
+
+            public float ClutchInput { get; set; }
+
+            public float Throttle { get; set; }
+
+            public float MaxTorque { get; set; }
+
+            public float MaxPower { get; set; }
+
+            public float Friction { get; set; }
+
+            public bool CanStall { get; set; }
+
+            public bool On { get; set; }
+
+            public bool ShutOff { get; set; }
+        }
+
         /// <summary>The engine of one vehicle, and where its entries are in the session's list of switches.</summary>
         private sealed class Engine
         {
             public Transform Root { get; set; }
+
+            public Drivetrain Drivetrain { get; set; }
+
+            public AxisCarController Controller { get; set; }
+
+            /// <summary>When the engine last started on this machine while it simulated the vehicle, and its drivetrain then.</summary>
+            public double RanAt { get; set; }
+
+            public DriveReading LastRun { get; set; }
+
+            /// <summary>Since when this machine simulates the vehicle.</summary>
+            public double SimulatedAt { get; set; }
 
             public string Label { get; set; }
 

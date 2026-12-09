@@ -85,6 +85,23 @@ public class NpcDefinitionTests
     }
 
     [Fact]
+    public void An_npc_found_by_its_path_can_be_looked_for_where_the_game_moves_it()
+    {
+        NpcDefinition rally = NpcDefinition.Parse("""
+            {
+              "format": 1, "name": "rally1", "root": "RALLY", "path": "RallyCars/RALLYCAR1", "moves": "car",
+              "alsoPaths": ["NPCStartPosSaturday/RALLYCAR1", "NPCStartPosSunday/RALLYCAR1"]
+            }
+            """);
+
+        Assert.Equal("RallyCars/RALLYCAR1", rally.Path);
+        Assert.Equal(new[] { "NPCStartPosSaturday/RALLYCAR1", "NPCStartPosSunday/RALLYCAR1" }, rally.AlsoPaths);
+        Assert.Empty(NpcDefinition.Parse(Moose).AlsoPaths);
+        Assert.Throws<FormatException>(() => NpcDefinition.Parse("""{ "format": 1, "name": "x", "root": "R", "find": "a", "alsoPaths": ["b"], "moves": "car" }"""));
+        Assert.Throws<FormatException>(() => NpcDefinition.Parse("""{ "format": 1, "name": "x", "root": "R", "path": "a", "alsoPaths": [""], "moves": "car" }"""));
+    }
+
+    [Fact]
     public void A_car_keeps_one_bit_for_its_brake_lights()
     {
         NpcDefinition bus = NpcDefinition.Parse("""{ "format": 1, "name": "bus", "root": "NPC_CARS", "find": "BUS", "moves": "car", "shown": ["1","2","3","4","5","6","7"] }""");

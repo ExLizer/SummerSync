@@ -91,6 +91,13 @@ namespace SummerSync.Core.World
         public string Path { get; private set; }
 
         /// <summary>
+        /// Other paths below <see cref="Root"/> where the game puts it while it runs, tried in order when nothing is at
+        /// <see cref="Path"/> (a rally car hangs from the start line of its day while it drives the stage). Empty if none;
+        /// only with <see cref="Path"/>.
+        /// </summary>
+        public string[] AlsoPaths { get; private set; }
+
+        /// <summary>
         /// The name of the object, anywhere below <see cref="Root"/>, when its path changes while the game runs (the
         /// train is moved from one parent to the other); null when it is found by <see cref="Path"/>.
         /// </summary>
@@ -170,6 +177,12 @@ namespace SummerSync.Core.World
             if ((definition.Path == null) == (definition.Find == null))
             {
                 throw new FormatException(what + " needs either a \"path\" or a \"find\".");
+            }
+
+            definition.AlsoPaths = Texts(file, "alsoPaths", what);
+            if (definition.AlsoPaths.Length > 0 && definition.Path == null)
+            {
+                throw new FormatException(what + " has \"alsoPaths\" only with \"path\".");
             }
 
             definition.AlsoRoot = file.ContainsKey("alsoRoot") ? JsonReader.String(file, "alsoRoot", what) : null;

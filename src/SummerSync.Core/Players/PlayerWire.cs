@@ -87,9 +87,9 @@ namespace SummerSync.Core.Players
                 return;
             }
 
-            writer.WriteSingle(pose.X);
-            writer.WriteSingle(pose.Y);
-            writer.WriteSingle(pose.Z);
+            writer.WriteSingle(ClampCoordinate(pose.X));
+            writer.WriteSingle(ClampCoordinate(pose.Y));
+            writer.WriteSingle(ClampCoordinate(pose.Z));
             writer.WriteUInt16(EncodeYaw(pose.Yaw));
             writer.WriteUInt16(EncodePitch(pose.Pitch));
             writer.WriteByte(EncodeEyeHeight(pose.EyeHeight));
@@ -117,6 +117,20 @@ namespace SummerSync.Core.Players
         /// <exception cref="PacketFormatException">The state is cut short or holds a position no player can be at.</exception>
         public static void ReadState(PacketReader reader, out uint timeMs, out ushort sequence, out bool inWorld, out PlayerPose pose)
         {
+            if (!TryReadState(reader, out timeMs, out sequence, out inWorld, out pose))
+            {
+                throw new PacketFormatException("Player position out of range.");
+            }
+        }
+
+        /// <summary>
+        /// Reads a state; false if its position is out of range (beyond <see cref="MaxCoordinate"/>, or not a number). The
+        /// whole state is read all the same, so that the next one in a list of states can be read: a player fallen out of
+        /// the world must not take the others with them.
+        /// </summary>
+        /// <exception cref="PacketFormatException">The state is cut short or says something no state says.</exception>
+        public static bool TryReadState(PacketReader reader, out uint timeMs, out ushort sequence, out bool inWorld, out PlayerPose pose)
+        {
             timeMs = reader.ReadUInt32();
             sequence = reader.ReadUInt16();
             byte flags = reader.ReadByte();
@@ -124,12 +138,12 @@ namespace SummerSync.Core.Players
             pose = default(PlayerPose);
             if (!inWorld)
             {
-                return;
+                return true;
             }
 
-            pose.X = ReadCoordinate(reader);
-            pose.Y = ReadCoordinate(reader);
-            pose.Z = ReadCoordinate(reader);
+            pose.X = reader.ReadSingle();
+            pose.Y = reader.ReadSingle();
+            pose.Z = reader.ReadSingle();
             pose.Yaw = reader.ReadUInt16() * (360f / 65536f);
             pose.Pitch = (reader.ReadUInt16() * (180f / 65535f)) - 90f;
             pose.EyeHeight = reader.ReadByte() / 100f;
@@ -188,20 +202,26 @@ namespace SummerSync.Core.Players
                 pose.Driving = true;
                 pose.Controls = VehicleControls.Read(reader);
             }
+
+            return Fits(pose.X) && Fits(pose.Y) && Fits(pose.Z);
         }
 
-        private static float ReadCoordinate(PacketReader reader)
+        // The comparison is written so that NaN fails it too. A NaN position would poison every transform it is assigned to.
+        private static bool Fits(float value)
         {
-            float value = reader.ReadSingle();
+            return value >= -MaxCoordinate && value <= MaxCoordinate;
+        }
 
-            // The comparison is written so that NaN fails it too. A NaN position would poison every transform
-            // it is assigned to.
-            if (!(value >= -MaxCoordinate && value <= MaxCoordinate))
+        // What is written is always something a reader takes: beyond the limit it would refuse the state, and with it every
+        // other player's in the same list.
+        private static float ClampCoordinate(float value)
+        {
+            if (float.IsNaN(value))
             {
-                throw new PacketFormatException("Player position out of range.");
+                return 0f;
             }
 
-            return value;
+            return Math.Max(-MaxCoordinate, Math.Min(MaxCoordinate, value));
         }
 
         private static ushort EncodeYaw(float yaw)

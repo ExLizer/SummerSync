@@ -84,6 +84,9 @@ namespace SummerSync.Unity.World
         private GuestReplication bookFor;
         private string bookFrom;
 
+        // The save's folder of things the book was last looked for under: the same folder is the same book.
+        private string bookInfo;
+
         public GuestSync(Logger log, NetworkManager manager)
         {
             this.log = log;
@@ -475,15 +478,24 @@ namespace SummerSync.Unity.World
             {
                 bookFor = null;
                 bookFrom = null;
+                bookInfo = null;
                 return;
             }
 
-            string path = BookPath;
-            if (guests == bookFor && (path == bookFrom || inWorld))
+            // Every frame, the menu too: nothing is worked out (or made for the collector) until the session or the world
+            // hosted changes. Working the path out each frame cost about 5 kB a frame on a host of the game's own save.
+            if (guests == bookFor && inWorld)
             {
                 return;
             }
 
+            string info = SaveWorlds.CurrentInfo;
+            if (guests == bookFor && string.Equals(info, bookInfo, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            string path = info == null ? null : Path.Combine(info, SaveWorlds.GuestsFile);
             if (path == null && !inWorld)
             {
                 return;
@@ -491,6 +503,7 @@ namespace SummerSync.Unity.World
 
             bookFor = guests;
             bookFrom = path;
+            bookInfo = info;
             LoadBook(guests, path, inWorld);
         }
 

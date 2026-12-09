@@ -1005,9 +1005,18 @@ public class BodyPoseTests
     [InlineData(1e7f)]
     public void A_position_nothing_can_be_at_is_refused(float coordinate)
     {
+        // Written as an older build wrote it: what is written now is always within the limit.
         var writer = new PacketWriter(64);
-        new BodyPose(0, coordinate, 0, 0, 0, 0, 1).Write(writer);
+        writer.WriteSingle(0);
+        writer.WriteSingle(coordinate);
+        writer.WriteSingle(0);
+        writer.WriteUInt16(0);
+        writer.WriteUInt16(0);
+        writer.WriteUInt16(0);
+        writer.WriteUInt16(32767);
+        writer.WriteUInt16(0);
 
+        Assert.Equal(BodyPose.Size, writer.Length);
         Assert.Throws<PacketFormatException>(() => BodyPose.Read(new PacketReader(writer.Buffer, 0, writer.Length)));
     }
 
@@ -1031,7 +1040,7 @@ public class BodyPoseTests
     }
 
     [Fact]
-    public void A_motion_survives_the_wire_and_absurd_speeds_are_refused()
+    public void A_motion_survives_the_wire_absurd_speeds_are_written_within_the_limit_and_refused_if_they_come()
     {
         var motion = new BodyMotion { VX = 1.5f, VY = -9.81f, VZ = 0.25f, AX = 3, AY = -2, AZ = 1 };
         var writer = new PacketWriter(64);
@@ -1043,8 +1052,17 @@ public class BodyPoseTests
         Assert.Equal(motion.VY, read.VY);
         Assert.Equal(motion.AZ, read.AZ);
 
+        // Something that has fallen out of the world for an hour goes at 35000 m/s: what is written is what a reader takes.
         writer.Reset();
-        new BodyMotion { VX = float.NaN }.Write(writer);
+        new BodyMotion { VX = float.NaN, VY = -35021.5f, AZ = float.PositiveInfinity }.Write(writer);
+        read = BodyMotion.Read(new PacketReader(writer.Buffer, 0, writer.Length));
+        Assert.Equal(0f, read.VX);
+        Assert.Equal(-BodyMotion.MaxSpeed, read.VY);
+        Assert.Equal(BodyMotion.MaxSpeed, read.AZ);
+
+        writer.Reset();
+        writer.WriteSingle(float.NaN);
+        writer.WriteBytes(new byte[20], 0, 20);
         Assert.Throws<PacketFormatException>(() => BodyMotion.Read(new PacketReader(writer.Buffer, 0, writer.Length)));
     }
 }

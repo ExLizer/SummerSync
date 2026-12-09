@@ -290,6 +290,14 @@ namespace SummerSync.Unity.Menu
                     return;
                 }
 
+                // A new world needs the game's licence: without it nothing is hosted, so no lobby is opened for it either.
+                string missing;
+                if (fresh && !creating.LicenceThere(out missing))
+                {
+                    Say("A new game could not be started: " + missing + ".", "No se pudo empezar una partida nueva: " + missing + ".", true);
+                    return;
+                }
+
                 network.HostSteam();
                 if (manager.Mode != NetworkMode.Host)
                 {
@@ -369,7 +377,10 @@ namespace SummerSync.Unity.Menu
             {
                 continuing = false;
                 Say("The game did not offer CONTINUE for that save. Try again.", "El juego no ofreció CONTINUE para esa partida. Probá de nuevo.", true);
-                log.Warning(LogCategory.General, "Main menu: the game did not show '" + ContinuePath + "' for the world chosen within " + ContinueWaitSeconds + " s; nothing loaded.");
+                log.Warning(
+                    LogCategory.General,
+                    "Main menu: the game did not show '" + ContinuePath + "' for the world chosen within " + ContinueWaitSeconds + " s; nothing loaded. The menu: "
+                        + MenuProbe.Buttons());
             }
         }
 

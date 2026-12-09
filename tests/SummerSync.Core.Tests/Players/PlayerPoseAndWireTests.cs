@@ -397,17 +397,39 @@ public class PlayerWireTests
     }
 
     [Theory]
+    [InlineData(float.NaN, 0f)]
+    [InlineData(float.PositiveInfinity, PlayerWire.MaxCoordinate)]
+    [InlineData(float.NegativeInfinity, -PlayerWire.MaxCoordinate)]
+    [InlineData(-1e9f, -PlayerWire.MaxCoordinate)]
+    public void A_position_no_player_can_be_at_is_written_as_one_a_reader_takes(float coordinate, float expected)
+    {
+        var result = RoundTrip(0, true, new PlayerPose(0, coordinate, 0, 0, 0, 1));
+
+        Assert.Equal(expected, result.Pose.Y);
+    }
+
+    [Theory]
     [InlineData(float.NaN)]
     [InlineData(float.PositiveInfinity)]
     [InlineData(float.NegativeInfinity)]
     [InlineData(1e9f)]
-    public void A_position_no_player_can_be_at_is_refused(float coordinate)
+    public void A_position_no_player_can_be_at_is_refused_and_its_state_read_to_the_end(float coordinate)
     {
         var writer = new PacketWriter(64);
-        PlayerWire.WriteState(writer, 1, 2, true, new PlayerPose(0, coordinate, 0, 0, 0, 1));
-        var reader = new PacketReader(writer.Buffer, 0, writer.Length);
+        PlayerWire.WriteState(writer, 1, 2, true, new PlayerPose(0, 0, 0, 0, 0, 1) { Activity = PlayerActivity.Smoking });
+        writer.WriteByte(0xAB);
+        byte[] state = writer.Buffer.Take(writer.Length).ToArray();
 
-        Assert.Throws<PacketFormatException>(() => PlayerWire.ReadState(reader, out _, out _, out _, out _));
+        // As an older build wrote it: the height as it was, 4 bytes after the clock, the number, the flags and x.
+        BitConverter.GetBytes(coordinate).CopyTo(state, 4 + 2 + 1 + 4);
+
+        Assert.Throws<PacketFormatException>(() => PlayerWire.ReadState(new PacketReader(state, 0, state.Length), out _, out _, out _, out _));
+        var reader = new PacketReader(state, 0, state.Length);
+        Assert.False(PlayerWire.TryReadState(reader, out _, out _, out bool inWorld, out PlayerPose pose));
+        Assert.True(inWorld);
+        Assert.Equal(PlayerActivity.Smoking, pose.Activity);
+        Assert.Equal(1, reader.Remaining);
+        Assert.Equal(0xAB, reader.ReadByte());
     }
 
     [Fact]

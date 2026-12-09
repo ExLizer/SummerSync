@@ -49,12 +49,37 @@ namespace SummerSync.Core.Objects
             return new BodyPose(x, y, z, 0f, 0f, 0f, 1f);
         }
 
+        /// <summary>
+        /// Whether every coordinate is a number within <see cref="MaxCoordinate"/> of the origin: what a reader takes.
+        /// A thing that fell out of the world keeps falling for ever, and after half an hour or so it is further down.
+        /// </summary>
+        public bool InRange
+        {
+            get { return Fits(X) && Fits(Y) && Fits(Z); }
+        }
+
+        /// <exception cref="PacketFormatException">The bytes run out, or a coordinate is out of range.</exception>
         public static BodyPose Read(PacketReader reader)
         {
             BodyPose pose;
-            pose.X = ReadCoordinate(reader);
-            pose.Y = ReadCoordinate(reader);
-            pose.Z = ReadCoordinate(reader);
+            if (!TryRead(reader, out pose))
+            {
+                throw new PacketFormatException("Object position out of range.");
+            }
+
+            return pose;
+        }
+
+        /// <summary>
+        /// Reads a pose; false if a coordinate is out of range (<see cref="InRange"/>). Its bytes are read all the same, so
+        /// that what follows in the message can still be read: one thing far below the map must not take the others with it.
+        /// </summary>
+        /// <exception cref="PacketFormatException">The bytes run out.</exception>
+        public static bool TryRead(PacketReader reader, out BodyPose pose)
+        {
+            pose.X = reader.ReadSingle();
+            pose.Y = reader.ReadSingle();
+            pose.Z = reader.ReadSingle();
             double qx = (short)reader.ReadUInt16();
             double qy = (short)reader.ReadUInt16();
             double qz = (short)reader.ReadUInt16();
@@ -73,14 +98,18 @@ namespace SummerSync.Core.Objects
             pose.QZ = (float)(qz / length);
             pose.QW = (float)(qw / length);
             pose.Parent = reader.ReadUInt16();
-            return pose;
+            return pose.InRange;
         }
 
+        /// <summary>
+        /// Writes the pose, its coordinates brought within <see cref="MaxCoordinate"/> (a NaN as 0): a reader refuses
+        /// anything beyond, and with it the whole message the pose goes in.
+        /// </summary>
         public void Write(PacketWriter writer)
         {
-            writer.WriteSingle(X);
-            writer.WriteSingle(Y);
-            writer.WriteSingle(Z);
+            writer.WriteSingle(Clamp(X));
+            writer.WriteSingle(Clamp(Y));
+            writer.WriteSingle(Clamp(Z));
             writer.WriteUInt16(Pack(QX));
             writer.WriteUInt16(Pack(QY));
             writer.WriteUInt16(Pack(QZ));
@@ -169,17 +198,20 @@ namespace SummerSync.Core.Objects
             return moved;
         }
 
-        private static float ReadCoordinate(PacketReader reader)
+        // Written so that NaN fails it too: a NaN position poisons every transform it is assigned to.
+        private static bool Fits(float value)
         {
-            float value = reader.ReadSingle();
+            return value >= -MaxCoordinate && value <= MaxCoordinate;
+        }
 
-            // Written so that NaN fails it too: a NaN position poisons every transform it is assigned to.
-            if (!(value >= -MaxCoordinate && value <= MaxCoordinate))
+        private static float Clamp(float value)
+        {
+            if (float.IsNaN(value))
             {
-                throw new PacketFormatException("Object position out of range.");
+                return 0f;
             }
 
-            return value;
+            return Math.Max(-MaxCoordinate, Math.Min(MaxCoordinate, value));
         }
 
         private static ushort Pack(float component)
@@ -225,14 +257,18 @@ namespace SummerSync.Core.Objects
             return motion;
         }
 
+        /// <summary>
+        /// Writes the motion, each speed brought within <see cref="MaxSpeed"/> (a NaN as 0): a reader refuses anything
+        /// beyond, and a thing that has fallen out of the world for a while is faster than that.
+        /// </summary>
         public void Write(PacketWriter writer)
         {
-            writer.WriteSingle(VX);
-            writer.WriteSingle(VY);
-            writer.WriteSingle(VZ);
-            writer.WriteSingle(AX);
-            writer.WriteSingle(AY);
-            writer.WriteSingle(AZ);
+            writer.WriteSingle(Clamp(VX));
+            writer.WriteSingle(Clamp(VY));
+            writer.WriteSingle(Clamp(VZ));
+            writer.WriteSingle(Clamp(AX));
+            writer.WriteSingle(Clamp(AY));
+            writer.WriteSingle(Clamp(AZ));
         }
 
         private static float ReadSpeed(PacketReader reader)
@@ -244,6 +280,16 @@ namespace SummerSync.Core.Objects
             }
 
             return value;
+        }
+
+        private static float Clamp(float value)
+        {
+            if (float.IsNaN(value))
+            {
+                return 0f;
+            }
+
+            return Math.Max(-MaxSpeed, Math.Min(MaxSpeed, value));
         }
     }
 }

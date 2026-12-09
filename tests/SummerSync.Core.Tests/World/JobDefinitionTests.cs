@@ -256,8 +256,8 @@ public class JobDefinitionTests
         // The car inspection: the inspector and his lift go through their states in every game; only the game that
         // simulates the Satsuma checks it, and the others take its result (the list of what failed, then the verdict).
         JobDefinition inspection = jobs.Single(job => job.Name == "inspection");
-        Assert.Equal(33, inspection.Values.Length);
-        Assert.All(inspection.Values, value => Assert.True(value.Machine == "Results" && value.Kind == JobValueKind.Said));
+        Assert.Equal(35, inspection.Values.Length);
+        Assert.All(inspection.Values.Take(33), value => Assert.True(value.Machine == "Results" && value.Kind == JobValueKind.Said));
         JobRelay inspector = inspection.Relays.Single(relay => relay.Machine == "Animations");
         Assert.Equal(JobRelayFrom.Any, inspector.From);
         Assert.Contains("Lift up", inspector.States);
@@ -267,7 +267,17 @@ public class JobDefinitionTests
         Assert.Equal(new[] { 0 }, results.Actions);
         Assert.True(results.EvenNear);
         Assert.Equal(new[] { "State 2" }, inspection.Relays.Single(relay => relay.Machine == "Results").States);
-        Assert.Equal(2, inspection.Actives.Length);
+
+        // The tax sticker bought at the inspection's till is whoever's game bought it last, for the car it was bought for:
+        // the flag its windscreen saves, and the sticker on the glass.
+        string[] taxed = { "/SATSUMA(557kg, 248)/Body/Windshield", "/RCO_RUSCKO12(270)/Windshield" };
+        Assert.Equal(taxed, inspection.Values.Skip(33).Select(value => value.Path).ToArray());
+        Assert.All(inspection.Values.Skip(33), value => Assert.True(value.Machine == "Data" && value.Variable == "TaxSticker" && value.Kind == JobValueKind.Said));
+        Assert.Equal(4, inspection.Actives.Length);
+        Assert.False(inspection.Actives[0].Said);
+        Assert.Equal("/SATSUMA(557kg, 248)/Body/Windshield/TaxStickerSatsuma", inspection.Actives[2].Path);
+        Assert.Equal("/RCO_RUSCKO12(270)/LOD/windshield/TaxStickerRuscko", inspection.Actives[3].Path);
+        Assert.All(inspection.Actives.Skip(2), active => Assert.True(active.Said));
 
         // What used to be listed in the code: the hay bales, the furniture and the wells' things are loose.
         string[] loose = jobs.SelectMany(job => job.Loose).ToArray();

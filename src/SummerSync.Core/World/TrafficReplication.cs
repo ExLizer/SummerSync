@@ -118,6 +118,7 @@ namespace SummerSync.Core.World
         private double clock;
         private double nextSend;
         private double nextMalformedLog = double.NegativeInfinity;
+        private double nextOutOfRangeLog = double.NegativeInfinity;
         private bool detached;
 
         public TrafficReplication(NetSession session, Logger log)
@@ -150,6 +151,9 @@ namespace SummerSync.Core.World
         public long Received { get; private set; }
 
         public long Malformed { get; private set; }
+
+        /// <summary>On a client: cars of the host's messages at a place no reader takes, passed over one by one.</summary>
+        public long OutOfRange { get; private set; }
 
         /// <summary>
         /// On a client whose list was defined by names: whether the host's last message was of another list, and so
@@ -414,12 +418,27 @@ namespace SummerSync.Core.World
                     uint key = keyed ? reader.ReadUInt32() : 0u;
                     byte lights = reader.ReadByte();
                     byte clip = reader.ReadByte();
-                    BodyPose pose = BodyPose.Read(reader);
+                    BodyPose pose;
+                    bool placed = BodyPose.TryRead(reader, out pose);
                     float speed = (short)reader.ReadUInt16() / 100f;
                     float rpm = reader.ReadUInt16();
                     if (car >= (byName ? TrafficWire.MaxCars : latest.Length) || (active & (1u << car)) == 0)
                     {
                         throw new PacketFormatException("Car " + car + " of the traffic, which is not on or not on the list.");
+                    }
+
+                    if (!placed)
+                    {
+                        // A car fallen out of the world in the host's game: it keeps what was last heard of it, and the others
+                        // in the message are taken.
+                        OutOfRange++;
+                        if (clock >= nextOutOfRangeLog)
+                        {
+                            nextOutOfRangeLog = clock + MalformedLogInterval;
+                            log.Warning(LogCategory.Vehicle, "Traffic: passed over car " + car + " of player " + sender + ", at a place out of range (" + OutOfRange + " so far); the other cars were taken.");
+                        }
+
+                        continue;
                     }
 
                     if (byName)

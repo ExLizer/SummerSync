@@ -36,7 +36,9 @@
     { "path": "", "fsm": "Results", "variable": "WishboneFL", "kind": "said" },
     { "path": "", "fsm": "Results", "variable": "WishboneFR", "kind": "said" },
     { "path": "", "fsm": "Results", "variable": "Engine", "kind": "said" },
-    { "path": "", "fsm": "Results", "variable": "Emissions", "kind": "said" }
+    { "path": "", "fsm": "Results", "variable": "Emissions", "kind": "said" },
+    { "path": "/SATSUMA(557kg, 248)/Body/Windshield", "fsm": "Data", "variable": "TaxSticker", "kind": "said" },
+    { "path": "/RCO_RUSCKO12(270)/Windshield", "fsm": "Data", "variable": "TaxSticker", "kind": "said" }
   ],
   "relay": [
     {
@@ -53,5 +55,10 @@
       "states": ["State 2"]
     }
   ],
-  "actives": ["/Database/DatabaseBody/RegPlateFront", "/Database/DatabaseBody/RegPlateRear"]
+  "actives": [
+    "/Database/DatabaseBody/RegPlateFront",
+    "/Database/DatabaseBody/RegPlateRear",
+    { "path": "/SATSUMA(557kg, 248)/Body/Windshield/TaxStickerSatsuma", "said": true },
+    { "path": "/RCO_RUSCKO12(270)/LOD/windshield/TaxStickerRuscko", "said": true }
+  ]
 }

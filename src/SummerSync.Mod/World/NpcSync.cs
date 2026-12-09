@@ -389,7 +389,13 @@ namespace SummerSync.Unity.World
                 var matches = new List<Transform>();
                 if (definition.Path != null)
                 {
+                    // Where the scene has it, or where the game has moved it since (a rally car on its day's start line).
                     Transform at = root.transform.Find(definition.Path);
+                    for (int p = 0; at == null && p < definition.AlsoPaths.Length; p++)
+                    {
+                        at = root.transform.Find(definition.AlsoPaths[p]);
+                    }
+
                     if (at != null)
                     {
                         matches.Add(at);

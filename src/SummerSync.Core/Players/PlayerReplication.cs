@@ -96,6 +96,7 @@ namespace SummerSync.Core.Players
         private bool localSent;
         private bool lastSentInWorld;
         private double nextMalformedLog = double.NegativeInfinity;
+        private double nextOutOfRangeLog = double.NegativeInfinity;
         private bool detached;
 
         public PlayerReplication(NetSession session, Logger log)
@@ -123,6 +124,9 @@ namespace SummerSync.Core.Players
 
         /// <summary>Player messages that could not be parsed.</summary>
         public long Malformed { get; private set; }
+
+        /// <summary>States in the host's lists with a position no reader takes (a player fallen out of the world), passed over.</summary>
+        public long OutOfRangeHeard { get; private set; }
 
         /// <summary>The other players. The same live, read-only list on every call: it is read every frame.</summary>
         public IList<RemotePlayer> Remotes
@@ -436,7 +440,7 @@ namespace SummerSync.Core.Players
                     int entries = reader.ReadByte();
                     for (int i = 0; i < entries; i++)
                     {
-                        ReadAndApply(reader.ReadByte());
+                        ReadAndApply(reader.ReadByte(), true);
                     }
                 }
             }
@@ -453,11 +457,33 @@ namespace SummerSync.Core.Players
 
         private void ReadAndApply(byte playerId)
         {
+            ReadAndApply(playerId, false);
+        }
+
+        // In a list of states, one with a position out of range is passed over and the others are taken; a player's own
+        // state, which comes alone, is refused like any malformed message.
+        private void ReadAndApply(byte playerId, bool inList)
+        {
             uint timeMs;
             ushort number;
             bool inWorld;
             PlayerPose pose;
-            PlayerWire.ReadState(reader, out timeMs, out number, out inWorld, out pose);
+            if (!inList)
+            {
+                PlayerWire.ReadState(reader, out timeMs, out number, out inWorld, out pose);
+            }
+            else if (!PlayerWire.TryReadState(reader, out timeMs, out number, out inWorld, out pose))
+            {
+                OutOfRangeHeard++;
+                if (clock >= nextOutOfRangeLog)
+                {
+                    nextOutOfRangeLog = clock + MalformedLogInterval;
+                    log.Warning(LogCategory.Player, "Passed over a state of player " + playerId + " at a place out of range (" + OutOfRangeHeard + " so far); the others in the list were taken.");
+                }
+
+                return;
+            }
+
             if (playerId == session.LocalPlayerId)
             {
                 return;

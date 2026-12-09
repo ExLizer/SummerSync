@@ -122,7 +122,23 @@ namespace SummerSync.Core.Objects
             Present = true;
             DroppedAt = double.NaN;
             Key = string.Empty;
+            OnGroundAt = double.NaN;
         }
+
+        /// <summary>
+        /// While this machine simulates it: it has fallen out of the world (<see cref="ObjectReplication.OutOfWorld"/>), and
+        /// how it goes on falling is no longer told.
+        /// </summary>
+        public bool OutOfWorldHere { get; internal set; }
+
+        // The last place in the world this machine saw it at above the ground's lowest, and when: what the log says of
+        // where it fell from.
+        internal BodyPose OnGround { get; set; }
+
+        internal double OnGroundAt { get; set; }
+
+        // On the replication's clock: when this machine's world handed it over (AddLocal).
+        internal double AddedAt { get; set; }
 
         public string Name { get; private set; }
 
@@ -304,12 +320,30 @@ namespace SummerSync.Core.Objects
         /// <summary>Seconds after letting go of an object that a client hands it back even if it never came to rest.</summary>
         public const double ReleaseAfterSeconds = 10.0;
 
+        /// <summary>
+        /// Below this height a thing has fallen out of the world. The map's lowest ground is a few metres below zero (the
+        /// game takes its vehicles back from below -10 m, and the mod's rag dolls are lost below -100 m), and the game does
+        /// nothing for a loose object down there: it falls for ever and is saved where it is.
+        /// </summary>
+        public const float LostBelow = -100f;
+
+        // Above this a thing in the world is on the ground (or in the lake): where it was last seen so is what the log says of
+        // where it fell from.
+        private const float GroundBelow = -10f;
+
         // Right after leaving the hand an object can look at rest for a frame or two.
         private const double ReleaseNotBeforeSeconds = 0.3;
         private const double MalformedLogInterval = 5.0;
         private const double NearClaimInterval = 1.0;
         private const long NearClaimsOnBoardLogged = 5;
         private const double UnpairedReportDelay = 1.5;
+
+        // A client: a thing that turns up here more than StaleEntrySeconds after an entry of the host began to wait unpaired
+        // (a bottle thrown here, a thing made here) takes that entry only within LateMatchNear metres, or once
+        // LateMatchSeconds have passed without its own entry coming.
+        private const double StaleEntrySeconds = 5.0;
+        private const double LateMatchSeconds = 3.0;
+        private const double LateMatchNear = 2.0;
 
         // What only this world has may change every second while the car is built here (its loose parts go in one by one).
         private const double UnpairedReportEvery = 30.0;
@@ -351,10 +385,14 @@ namespace SummerSync.Core.Objects
         // hand the moment it pairs, instead of being shown where the host has it for a frame.
         private SharedBody heldUnpaired;
         private double nextMalformedLog = double.NegativeInfinity;
+        private double nextOutOfRangeLog = double.NegativeInfinity;
         private double describeUnpairedAt = double.PositiveInfinity;
         private string describedUnpaired = string.Empty;
         private string describedHostOnly = string.Empty;
         private double describedUnpairedAt = double.NegativeInfinity;
+
+        // A client: when a thing kept from a waiting entry by its grace (LateMatchSeconds) may take it; then it is paired again.
+        private double lateMatchAt = double.PositiveInfinity;
         private bool detached;
 
         // Message types on the wire are those of ObjectWire moved by this much.
@@ -472,6 +510,24 @@ namespace SummerSync.Core.Objects
 
         /// <summary>Object messages that could not be parsed or made no sense.</summary>
         public long Malformed { get; private set; }
+
+        /// <summary>
+        /// Entries of another machine's lists and states with a place no reader takes (<see cref="BodyPose.InRange"/>),
+        /// passed over; the rest of their message was read. A build that tells what fell out of the world sends none.
+        /// </summary>
+        public long OutOfRangeHeard { get; private set; }
+
+        /// <summary>Times something this machine simulates fell out of the world, its motion no longer told.</summary>
+        public long FellOutHere { get; private set; }
+
+        /// <summary>
+        /// Whether a thing at this pose has fallen out of the world: below <see cref="LostBelow"/>, or anywhere a reader would
+        /// refuse. On a vehicle the height is the vehicle's, and only the second counts.
+        /// </summary>
+        public static bool OutOfWorld(BodyPose pose)
+        {
+            return !pose.InRange || (pose.Parent == 0 && pose.Y < LostBelow);
+        }
 
         /// <summary>Object states sent, counting each object in each message.</summary>
         public long StatesSent { get; private set; }
@@ -667,6 +723,7 @@ namespace SummerSync.Core.Objects
             {
                 LocalPose = pose,
                 Key = string.IsNullOrEmpty(key) ? string.Empty : Protocol.LimitText(key, ObjectWire.MaxKeyBytes),
+                AddedAt = clock,
             };
             locals.Add(body);
             if (IsHost)
@@ -913,6 +970,15 @@ namespace SummerSync.Core.Objects
             if (double.IsNaN(epoch))
             {
                 epoch = now;
+            }
+
+            if (now >= lateMatchAt)
+            {
+                lateMatchAt = double.PositiveInfinity;
+                if (!IsHost)
+                {
+                    Match();
+                }
             }
 
             if (now >= describeUnpairedAt)
@@ -1186,6 +1252,19 @@ namespace SummerSync.Core.Objects
                         continue;
                     }
 
+                    double distance = WorldPose(candidate).DistanceTo(entry.Pose);
+
+                    // Made here well after the entry began to wait, it is most likely another thing of the same name, whose own
+                    // entry is on its way: it takes this one only close by, or after a grace. Without that, each bottle thrown
+                    // here took the place of one the host had and this world never did, 4 to 10 m away, and its own number was
+                    // handed back (seen in a report).
+                    if (!sameKey && !candidate.HasId && candidate.AddedAt - entry.Since > StaleEntrySeconds
+                        && clock - candidate.AddedAt < LateMatchSeconds && distance > LateMatchNear)
+                    {
+                        lateMatchAt = Math.Min(lateMatchAt, candidate.AddedAt + LateMatchSeconds);
+                        continue;
+                    }
+
                     if (sameKey && !byKey)
                     {
                         byKey = true;
@@ -1193,7 +1272,6 @@ namespace SummerSync.Core.Objects
                         bestDistance = double.MaxValue;
                     }
 
-                    double distance = WorldPose(candidate).DistanceTo(entry.Pose);
                     if (distance < bestDistance)
                     {
                         best = candidate;
@@ -1540,9 +1618,11 @@ namespace SummerSync.Core.Objects
                 // a rest notice for every object.
                 for (int i = 0; i < locals.Count; i++)
                 {
-                    locals[i].WasAwake = locals[i].LocalAwake;
-                    locals[i].AwakeSinceSent = false;
-                    locals[i].Reported = false;
+                    SharedBody body = locals[i];
+                    bool lost = body.HasId && body.Role == BodyRole.Simulate && body.Reported && body.LocalAwake && FellOut(body);
+                    body.WasAwake = body.LocalAwake && !lost;
+                    body.AwakeSinceSent = false;
+                    body.Reported = false;
                 }
 
                 return;
@@ -1569,7 +1649,10 @@ namespace SummerSync.Core.Objects
                 }
 
                 body.Reported = false;
-                bool moving = body.LocalAwake || body.AwakeSinceSent || body.Held;
+
+                // What fell out of the world is told once as come to rest down there: how it goes on falling for ever matters
+                // to nobody, and soon no reader would take its place.
+                bool moving = (body.LocalAwake || body.AwakeSinceSent || body.Held) && !FellOut(body);
                 body.AwakeSinceSent = false;
                 if (moving)
                 {
@@ -1623,13 +1706,60 @@ namespace SummerSync.Core.Objects
                     continue;
                 }
 
-                if (body.LocalAwake || awakeSinceSent || body.Held)
+                if ((body.LocalAwake || awakeSinceSent || body.Held) && !FellOut(body))
                 {
                     scratch.Add(body);
                 }
             }
 
             SendStates(scratch, timeMs, false);
+        }
+
+        // Whether the object, simulated here and on the move, has fallen out of the world (what rests down there, as the things
+        // the game keeps at (0, -1000, 0), is not asked). Said in the log once each time it does, with where this machine last
+        // saw it on the ground; and once more if it comes back (the game, or a mod, puts it somewhere).
+        private bool FellOut(SharedBody body)
+        {
+            BodyPose pose = body.StreamPose;
+            if (!OutOfWorld(pose))
+            {
+                if (pose.Parent == 0 && pose.Y >= GroundBelow)
+                {
+                    body.OnGround = pose;
+                    body.OnGroundAt = clock;
+                }
+
+                if (body.OutOfWorldHere)
+                {
+                    body.OutOfWorldHere = false;
+                    log.Info(LogCategory.Authority, prefix + "Object " + body.Id + " '" + body.Name + "' is back in the world here, at " + Place(pose) + ": told again.");
+                }
+
+                return false;
+            }
+
+            if (!body.OutOfWorldHere)
+            {
+                body.OutOfWorldHere = true;
+                FellOutHere++;
+                BodyPose world = body.LocalPose;
+                string from = double.IsNaN(body.OnGroundAt)
+                    ? "not seen on the ground here this session"
+                    : "last seen on the ground here at " + Place(body.OnGround) + ", " + (clock - body.OnGroundAt).ToString("0.0", CultureInfo.InvariantCulture) + " s ago";
+                log.Info(
+                    LogCategory.Authority,
+                    prefix + "Object " + body.Id + " '" + body.Name + "' fell out of the world here: at " + Place(world) + ", falling at "
+                    + (-body.LocalMotion.VY).ToString("0.0", CultureInfo.InvariantCulture) + " m/s, " + from
+                    + ". The game leaves it falling; the others see it come to rest down there and are told nothing more of it.");
+            }
+
+            return true;
+        }
+
+        private static string Place(BodyPose pose)
+        {
+            return "(" + pose.X.ToString("0.0", CultureInfo.InvariantCulture) + ", " + pose.Y.ToString("0.0", CultureInfo.InvariantCulture) + ", "
+                + pose.Z.ToString("0.0", CultureInfo.InvariantCulture) + ")";
         }
 
         // Client: hands a let-go object back to the host, with the state to go on from.
@@ -1852,6 +1982,22 @@ namespace SummerSync.Core.Objects
             }
         }
 
+        // An entry of a list or of states with a place no reader takes, passed over. Said in the log as often as a dropped
+        // message is: a build that tells what fell out of the world never sends one, an older one may send one every flush.
+        private void OutOfRange(byte player, ushort id)
+        {
+            OutOfRangeHeard++;
+            if (clock >= nextOutOfRangeLog)
+            {
+                nextOutOfRangeLog = clock + MalformedLogInterval;
+                SharedBody body = Find(id);
+                log.Warning(
+                    LogCategory.Authority,
+                    prefix + "Passed over a place out of range from player " + player + " (" + OutOfRangeHeard + " so far), of object " + id
+                    + (body != null ? " '" + body.Name + "'" : string.Empty) + ": out of the world in its game; the rest of the message was taken.");
+            }
+        }
+
         // Someone's game ate an object or threw it away. The host passes it on to the other clients.
         private void HandleGone(byte sender)
         {
@@ -1934,8 +2080,17 @@ namespace SummerSync.Core.Objects
                 entry.Held = (flags & ObjectWire.FlagHeld) != 0;
                 entry.Name = reader.ReadString(ObjectWire.MaxNameBytes);
                 entry.Key = reader.ReadString(ObjectWire.MaxKeyBytes);
-                entry.Pose = BodyPose.Read(reader);
+                bool placed = BodyPose.TryRead(reader, out entry.Pose);
+
+                // A place no reader takes is the host's thing far out of the world: it is still in the host's world, so its
+                // key is noted (a joining world does not throw its own away), but it has nowhere to be shown and is not paired.
                 NoteHostKey(entry.Id, entry.Key);
+                if (!placed)
+                {
+                    OutOfRange(0, entry.Id);
+                    continue;
+                }
+
                 if (!byId.ContainsKey(entry.Id) && !IsPending(entry.Id))
                 {
                     pending.Add(entry);
@@ -1989,7 +2144,14 @@ namespace SummerSync.Core.Objects
             for (int i = 0; i < entries; i++)
             {
                 ushort id = reader.ReadUInt16();
-                BodyPose pose = BodyPose.Read(reader);
+                BodyPose pose;
+                if (!BodyPose.TryRead(reader, out pose))
+                {
+                    // That one is passed over, the others go on: every entry has the same length.
+                    OutOfRange(sender, id);
+                    continue;
+                }
+
                 SharedBody body = Find(id);
                 if (body == null || body.Owner != sender)
                 {
@@ -2024,7 +2186,13 @@ namespace SummerSync.Core.Objects
             for (int i = 0; i < entries; i++)
             {
                 ushort id = reader.ReadUInt16();
-                BodyPose pose = BodyPose.Read(reader);
+                BodyPose pose;
+                if (!BodyPose.TryRead(reader, out pose))
+                {
+                    OutOfRange(owner, id);
+                    continue;
+                }
+
                 SharedBody body = Find(id);
 
                 // Only from whoever the host last said simulates it. A state that overtakes the news of a change of

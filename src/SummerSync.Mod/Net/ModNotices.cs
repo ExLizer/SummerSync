@@ -19,7 +19,8 @@ namespace SummerSync.Unity.Net
     /// player has and the other does not. Two lists that are the same say nothing but a line of the log.
     ///
     /// One kind of mod has a notice of its own, whether the lists differ or not: another optimizer (MOP - Revival, MOP)
-    /// in any game of the session, said by name with whose game has it (<see cref="OtherOptimizers"/>).
+    /// in any game of the session, said by name with whose game has it (<see cref="OtherOptimizers"/>); and so is another
+    /// multiplayer mod (Our Summer Car, MSCMP: <see cref="OtherMultiplayer"/>), which is also said in the log without a session.
     ///
     /// This game's list is what the mod loader has loaded and switched on, without the loader's own mods, this mod and its
     /// development aids. Static: a session outlives the mod's instances, which the loader makes again at every main menu.
@@ -54,6 +55,23 @@ namespace SummerSync.Unity.Net
         private static int lobbyTextFor = -1;
         private static bool lobbyTextSpanish;
         private static string lobbyText;
+        private static bool ownChecked;
+
+        // What a session is told of first in a list of mods: another optimizer, or else another multiplayer mod.
+        private static ModEntry Conflicting(IList<ModEntry> mods)
+        {
+            return OtherOptimizers.Find(mods) ?? OtherMultiplayer.Find(mods);
+        }
+
+        private static string NoticeOf(ModEntry mod, OptimizerOwner owner, string name, bool spanish)
+        {
+            return OtherMultiplayer.Is(mod) ? OtherMultiplayer.SessionNotice(mod, owner, name, spanish) : OtherOptimizers.SessionNotice(mod, owner, name, spanish);
+        }
+
+        private static string LogOf(ModEntry mod, string who)
+        {
+            return OtherMultiplayer.Is(mod) ? OtherMultiplayer.SessionLog(mod, who) : OtherOptimizers.SessionLog(mod, who);
+        }
 
         /// <summary>The mods this game tells a session it has.</summary>
         public static List<ModEntry> Declared()
@@ -116,6 +134,18 @@ namespace SummerSync.Unity.Net
             }
 
             worldSince = inWorld ? (worldSince < 0f ? Time.realtimeSinceStartup : worldSince) : -1f;
+
+            // Another multiplayer mod does its harm without a session too: said in the log once, for whoever reads it later.
+            if (!ownChecked)
+            {
+                ownChecked = true;
+                ModEntry other = OtherMultiplayer.Find(Declared());
+                if (other != null)
+                {
+                    log.Warning(LogCategory.Net, OtherMultiplayer.SessionLog(other, "this game"));
+                }
+            }
+
             if (mods == null)
             {
                 return;
@@ -125,10 +155,10 @@ namespace SummerSync.Unity.Net
             if (!ReferenceEquals(mods.Local, localSeen))
             {
                 localSeen = mods.Local;
-                ModEntry found = OtherOptimizers.Find(localSeen);
+                ModEntry found = Conflicting(localSeen);
                 if (found != null && (localOptimizer == null || localOptimizer.Id != found.Id))
                 {
-                    log.Warning(LogCategory.Net, OtherOptimizers.SessionLog(found, "this game"));
+                    log.Warning(LogCategory.Net, LogOf(found, "this game"));
                     localOptimizerUnsaid = true;
                 }
 
@@ -143,10 +173,10 @@ namespace SummerSync.Unity.Net
                 {
                     PeerMods peer = arrived[i];
                     Log(log, peer);
-                    ModEntry theirs = OtherOptimizers.Find(peer.Mods);
+                    ModEntry theirs = Conflicting(peer.Mods);
                     if (theirs != null)
                     {
-                        log.Warning(LogCategory.Net, OtherOptimizers.SessionLog(theirs, Who(peer)));
+                        log.Warning(LogCategory.Net, LogOf(theirs, Who(peer)));
                         optimizersUnsaid[peer.PlayerId] = peer;
                     }
                     else
@@ -191,13 +221,13 @@ namespace SummerSync.Unity.Net
             // The optimizers first: what they do to a session is worse than a part that is missing.
             if (localOptimizerUnsaid)
             {
-                ChatBox.Notice(OtherOptimizers.SessionNotice(localOptimizer, OptimizerOwner.Local, null, Texts.Spanish), OptimizerColor);
+                ChatBox.Notice(NoticeOf(localOptimizer, OptimizerOwner.Local, null, Texts.Spanish), OptimizerColor);
                 localOptimizerUnsaid = false;
             }
 
             foreach (PeerMods peer in optimizersUnsaid.Values)
             {
-                ChatBox.Notice(OtherOptimizers.SessionNotice(OtherOptimizers.Find(peer.Mods), OwnerOf(peer), peer.Name, Texts.Spanish), OptimizerColor);
+                ChatBox.Notice(NoticeOf(Conflicting(peer.Mods), OwnerOf(peer), peer.Name, Texts.Spanish), OptimizerColor);
             }
 
             optimizersUnsaid.Clear();
@@ -237,18 +267,18 @@ namespace SummerSync.Unity.Net
             IList<PeerMods> peers = mods.Peers;
 
             // Another optimizer in any game of the session, by name, before the lists: said even when the lists are the same.
-            ModEntry own = OtherOptimizers.Find(local);
+            ModEntry own = Conflicting(local);
             if (own != null)
             {
-                text.Append(OtherOptimizers.SessionNotice(own, OptimizerOwner.Local, null, Texts.Spanish)).Append('\n');
+                text.Append(NoticeOf(own, OptimizerOwner.Local, null, Texts.Spanish)).Append('\n');
             }
 
             for (int i = 0; i < peers.Count; i++)
             {
-                ModEntry theirs = OtherOptimizers.Find(peers[i].Mods);
+                ModEntry theirs = Conflicting(peers[i].Mods);
                 if (theirs != null)
                 {
-                    text.Append(OtherOptimizers.SessionNotice(theirs, OwnerOf(peers[i]), peers[i].Name, Texts.Spanish)).Append('\n');
+                    text.Append(NoticeOf(theirs, OwnerOf(peers[i]), peers[i].Name, Texts.Spanish)).Append('\n');
                 }
             }
 
@@ -292,10 +322,10 @@ namespace SummerSync.Unity.Net
                 text.Append("  ").Append(own[i].Shown).Append(' ').Append(own[i].Version).Append(" [").Append(own[i].Id).Append("]\n");
             }
 
-            ModEntry optimizer = OtherOptimizers.Find(own);
+            ModEntry optimizer = Conflicting(own);
             if (optimizer != null)
             {
-                text.Append("  ").Append(OtherOptimizers.SessionLog(optimizer, "this game")).Append('\n');
+                text.Append("  ").Append(LogOf(optimizer, "this game")).Append('\n');
             }
 
             ModListReplication mods = manager.Mods;
@@ -314,10 +344,10 @@ namespace SummerSync.Unity.Net
             for (int i = 0; i < peers.Count; i++)
             {
                 text.Append("  Compared: ").Append(ModListText.Full(peers[i].Comparison, Who(peers[i]))).Append(peers[i].Cut ? " (their list was cut)" : string.Empty).Append(".\n");
-                optimizer = OtherOptimizers.Find(peers[i].Mods);
+                optimizer = Conflicting(peers[i].Mods);
                 if (optimizer != null)
                 {
-                    text.Append("  ").Append(OtherOptimizers.SessionLog(optimizer, Who(peers[i]))).Append('\n');
+                    text.Append("  ").Append(LogOf(optimizer, Who(peers[i]))).Append('\n');
                 }
             }
         }
@@ -375,10 +405,10 @@ namespace SummerSync.Unity.Net
             List<ModEntry> own = Declared();
             var text = new StringBuilder();
             text.Append("Mods: this game has ").Append(own.Count.ToString(CultureInfo.InvariantCulture)).Append(" besides SummerSync: ").Append(ModListText.Describe(own)).Append('.');
-            ModEntry optimizer = OtherOptimizers.Find(own);
+            ModEntry optimizer = Conflicting(own);
             if (optimizer != null)
             {
-                text.Append("\n ").Append(OtherOptimizers.SessionLog(optimizer, "this game"));
+                text.Append("\n ").Append(LogOf(optimizer, "this game"));
             }
 
             ModListReplication mods = manager.Mods;
@@ -396,10 +426,10 @@ namespace SummerSync.Unity.Net
             for (int i = 0; i < peers.Count; i++)
             {
                 text.Append("\n Compared: ").Append(ModListText.Full(peers[i].Comparison, Who(peers[i]))).Append('.');
-                ModEntry theirs = OtherOptimizers.Find(peers[i].Mods);
+                ModEntry theirs = Conflicting(peers[i].Mods);
                 if (theirs != null)
                 {
-                    text.Append("\n ").Append(OtherOptimizers.SessionLog(theirs, Who(peers[i])));
+                    text.Append("\n ").Append(LogOf(theirs, Who(peers[i])));
                 }
             }
 

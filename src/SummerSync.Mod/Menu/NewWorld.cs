@@ -32,6 +32,9 @@ namespace SummerSync.Unity.Menu
         private const string WarningEnglish = "NEW GAME: YOUR OTHER SAVES ARE NOT TOUCHED";
         private const string WarningSpanish = "PARTIDA NUEVA: TUS OTRAS PARTIDAS NO SE TOCAN";
 
+        // Whether the menu was described in the log already (once each time the menu is built).
+        private bool explained;
+
         private readonly Logger log;
         private SavedWorld world;
         private SavedWorld before;
@@ -68,7 +71,7 @@ namespace SummerSync.Unity.Menu
             var shows = new List<KeyValuePair<GameObject, bool>>();
             if (!FindLicence(shows, out problem))
             {
-                log.Warning(LogCategory.General, "New world: " + problem + "; no licence shown.");
+                log.Warning(LogCategory.General, "New world: " + problem + "; no licence shown." + Explained());
                 problem = Texts.Pick("the game's licence was not found", "no se encontró la licencia del juego");
                 return false;
             }
@@ -109,6 +112,39 @@ namespace SummerSync.Unity.Menu
 
             log.Info(LogCategory.General, "New world: the game's licence is up for '" + made.Folder + "'; its BEGIN loads '" + WorldLevel + "' instead of '" + levelBefore + "'.");
             return true;
+        }
+
+        /// <summary>
+        /// Whether <see cref="Begin"/> would find the game's licence, without showing it: hosting a new world asks this
+        /// before it opens a lobby, so a menu without the licence (another mod changed it) does not leave a lobby open.
+        /// </summary>
+        public bool LicenceThere(out string problem)
+        {
+            problem = null;
+            if (world != null || FindLicence(new List<KeyValuePair<GameObject, bool>>(), out problem))
+            {
+                return true;
+            }
+
+            log.Warning(LogCategory.General, "New world: " + problem + "; no lobby opened." + Explained());
+            problem = Texts.Pick("the game's licence was not found", "no se encontró la licencia del juego");
+            return false;
+        }
+
+        // How the menu is, said once a menu: which of NEW GAME's actions should show the licence and what they show.
+        private string Explained()
+        {
+            if (explained)
+            {
+                return string.Empty;
+            }
+
+            explained = true;
+            GameObject buttons = GameObject.Find("Interface/Buttons");
+            Transform newGame = buttons == null ? null : buttons.transform.Find("ButtonNewgame");
+            PlayMakerFSM machine = newGame == null ? null : DoorSync.FindMachine(newGame, Machine);
+            return " The menu: " + MenuProbe.Buttons() + " '" + NewGamePath + " :: " + Machine + " :: " + ShowState + "': "
+                + MenuProbe.Actions(machine == null ? null : machine.GetState(ShowState)) + ".";
         }
 
         /// <summary>Once per frame: a licence left with "CANCEL" leaves no world behind; one begun is a world.</summary>

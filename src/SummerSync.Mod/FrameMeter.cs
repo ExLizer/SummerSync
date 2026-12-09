@@ -61,6 +61,10 @@ namespace SummerSync.Unity
         private int collectionsInLastFrame;
         private int collectionsAtMemory;
 
+        // Frames since the last Memory line: the same work each frame asks for more a minute the faster the game runs (a menu in
+        // the background runs at hundreds of frames a second).
+        private int framesAtMemory;
+
         // The meter of the running game, for the marks of the parts that have no meter of their own.
         private static FrameMeter current;
 
@@ -141,6 +145,7 @@ namespace SummerSync.Unity
             int collections = Collections();
             collectionsInLastFrame = collections - collectionsAtFrame;
             collectionsAtFrame = collections;
+            framesAtMemory++;
         }
 
         /// <summary>
@@ -214,7 +219,12 @@ namespace SummerSync.Unity
             {
                 nextMemory = now + MemoryEvery;
                 Array.Clear(asked, 0, asked.Length);
+
+                // What was asked while the mod started (the lobby being set up) is not the first minute's: it showed as 25 MB of
+                // "lobby.LateUpdate" in a first line whose total said 0.7 MB.
+                detail.Clear();
                 collectionsAtMemory = Collections();
+                framesAtMemory = 0;
                 return;
             }
 
@@ -233,7 +243,9 @@ namespace SummerSync.Unity
 
             int collections = Collections();
             var text = new StringBuilder(300);
-            text.Append("Memory: in the last ").Append(seconds.ToString("0", CultureInfo.InvariantCulture)).Append(" s the mod asked for ").Append(Kilobytes(total));
+            text.Append("Memory: in the last ").Append(seconds.ToString("0", CultureInfo.InvariantCulture)).Append(" s (").Append(framesAtMemory)
+                .Append(" frames, ").Append((seconds > 0.0 ? framesAtMemory / seconds : 0.0).ToString("0", CultureInfo.InvariantCulture))
+                .Append(" a second) the mod asked for ").Append(Kilobytes(total));
             bool first = true;
             for (int i = 0; i < asked.Length; i++)
             {
@@ -260,6 +272,7 @@ namespace SummerSync.Unity
             Array.Clear(asked, 0, asked.Length);
             detail.Clear();
             collectionsAtMemory = collections;
+            framesAtMemory = 0;
         }
 
         /// <summary>The last lines written about slow frames and memory, oldest first, with when (for a bug report).</summary>

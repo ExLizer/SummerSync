@@ -803,6 +803,38 @@ namespace SummerSync.Unity.Vehicles
             return vehicle == null || vehicle.Body == null ? Vector3.zero : vehicle.VelocityAt(point);
         }
 
+        /// <summary>For the log: the shared vehicle nearest to a point of the world, how far, and how this game has it.</summary>
+        public string NearestFor(Vector3 position)
+        {
+            Tracked nearest = null;
+            float best = float.MaxValue;
+            for (int i = 0; i < tracked.Count; i++)
+            {
+                Tracked vehicle = tracked[i];
+
+                // Unity's null check is also true for a destroyed object.
+                if (vehicle.Body == null || vehicle.Root == null)
+                {
+                    continue;
+                }
+
+                float distance = (vehicle.Root.position - position).magnitude;
+                if (distance < best)
+                {
+                    best = distance;
+                    nearest = vehicle;
+                }
+            }
+
+            if (nearest == null)
+            {
+                return "none";
+            }
+
+            string how = !nearest.Shared.HasId ? "not shared" : nearest.Shared.Role == BodyRole.Simulate ? "simulated here" : nearest.Following ? "player " + nearest.Shared.Owner + "'s, followed here" : "player " + nearest.Shared.Owner + "'s";
+            return "'" + nearest.Root.name + "', " + best.ToString("0.0", CultureInfo.InvariantCulture) + " m, " + how + ", at " + nearest.Body.velocity.magnitude.ToString("0.0", CultureInfo.InvariantCulture) + " m/s";
+        }
+
         /// <summary>
         /// The shared vehicle that a thing at that point of the world is on board of, if any: in its interior,
         /// or a little to the side of it.

@@ -518,7 +518,12 @@ namespace SummerSync.Unity.Vehicles
 
             if (player.parent != seatLean)
             {
-                LeaveSeat(false, "the game hung the player from '" + (player.parent == null ? "nothing" : player.parent.name) + "'");
+                Vector3 at = player.position;
+                LeaveSeat(
+                    false,
+                    "the game hung the player from '" + (player.parent == null ? "nothing" : player.parent.name) + "', at (" + at.x.ToString("0.0", CultureInfo.InvariantCulture)
+                    + ", " + at.y.ToString("0.0", CultureInfo.InvariantCulture) + ", " + at.z.ToString("0.0", CultureInfo.InvariantCulture) + "), "
+                    + (at - seatObject.position).magnitude.ToString("0.0", CultureInfo.InvariantCulture) + " m from the seat");
                 return;
             }
 
@@ -632,7 +637,11 @@ namespace SummerSync.Unity.Vehicles
                 player.eulerAngles = new Vector3(0f, turned.y, 0f);
             }
 
-            if (playerStop != null && standUp)
+            // The seat set "PlayerStop". Hung from a seat of the game's own (at the wheel, in bed) the game keeps it as it wants it;
+            // hung from nothing the player is nobody's, and left set it stood frozen where the game let go of them (seen in a
+            // report: the game let a moped's passenger go, and they could not walk until the game was loaded again).
+            bool nobodys = player != null && player.parent == null;
+            if (playerStop != null && (standUp || nobodys))
             {
                 playerStop.Value = false;
             }
@@ -660,7 +669,8 @@ namespace SummerSync.Unity.Vehicles
             log.Info(
                 LogCategory.Passenger,
                 "The local player no longer sits in the " + place.Name + " seat of '" + (vehicle.Body == null ? "a vehicle" : vehicle.Root.name) + "': " + why
-                + ". They sat " + (frameNow - seatedAt).ToString("0.0", CultureInfo.InvariantCulture) + " s.");
+                + ". They sat " + (frameNow - seatedAt).ToString("0.0", CultureInfo.InvariantCulture) + " s"
+                + (!standUp && nobodys ? "; hung from nothing, they stand again (PlayerStop off)." : "."));
         }
 
         /// <summary>

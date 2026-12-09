@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -34,6 +35,9 @@ namespace SummerSync.Unity.Net
         private readonly Logger log;
         private readonly SteadyClock clock = new SteadyClock();
         private readonly NetworkManager manager;
+
+        // When each turned-away player was last told about on screen: a game that is turned away asks again many times a second.
+        private readonly Dictionary<string, double> refusalShownAt = new Dictionary<string, double>();
         private SteamLobby lobby;
         private SteamTransport steamTransport;
         private double nextSteamCheck;
@@ -59,6 +63,7 @@ namespace SummerSync.Unity.Net
             // every round of the checksums that its lists were not the other's.
             manager = new NetworkManager(log) { ModVersion = UpdateCheck.TagOf(BuildInfo.InformationalVersion) };
             manager.Stopped += OnStopped;
+            manager.Refused += OnRefused;
         }
 
         public NetworkManager Manager
@@ -689,6 +694,49 @@ namespace SummerSync.Unity.Net
             {
                 Report(LogLevel.Warning, "Disconnected: " + Describe(reason) + ". " + text);
             }
+
+            // Two hashes say nothing to a player: what differs and what to do, in their language, where the chat shows (also in
+            // the menu); the same one once in 30 s (a join still trying when the host turned it away, and the player trying again,
+            // said it twice in a row).
+            if (reason == DisconnectReason.GameVersionMismatch)
+            {
+                string words = JoinRefusalText.GuestGame(JoinRefusalText.HostGameIn(text), manager.GameVersion, Texts.Spanish);
+                double now = clock.Seconds;
+                if (words != guestRefusalShown || now >= guestRefusalShownAt + RefusalShownEvery)
+                {
+                    guestRefusalShown = words;
+                    guestRefusalShownAt = now;
+                    Players.ChatBox.Notice(words, LobbyRefusalColor);
+                }
+            }
+        }
+
+        // The last refusal shown to this player as a guest, and when.
+        private string guestRefusalShown;
+        private double guestRefusalShownAt;
+
+        private const double RefusalShownEvery = 30.0;
+
+        // The host: someone who asked to join and was turned away saw it only for a moment on their side; this side said nothing.
+        private void OnRefused(RefusedJoin refused)
+        {
+            string mine = refused.Reason == DisconnectReason.ModVersionMismatch ? manager.ModVersion : manager.GameVersion;
+            string words = JoinRefusalText.HostRefused(refused, mine, Texts.Spanish);
+            if (words == null)
+            {
+                return;
+            }
+
+            double now = clock.Seconds;
+            double shown;
+            string key = refused.Name + "|" + refused.Reason;
+            if (refusalShownAt.TryGetValue(key, out shown) && now - shown < RefusalShownEvery)
+            {
+                return;
+            }
+
+            refusalShownAt[key] = now;
+            Players.ChatBox.Notice(words, LobbyRefusalColor);
         }
 
         private bool RequireOffline(string action)

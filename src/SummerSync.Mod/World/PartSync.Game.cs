@@ -566,9 +566,11 @@ namespace SummerSync.Unity.World
             if (slot.TriggerOff)
             {
                 // Another part switches it on (the steering column's trigger the steering wheel's), or it sits on a
-                // part that is not on yet. Or an install this game was handed left it off (CheckSent): then it is switched
-                // on, and tried again.
-                bool revived = assembly != null && assembly == slot.SentTo && ReviveTrigger(slot, assembly);
+                // part that is not on yet. Or an install left it off for good: one this game was handed (CheckSent), or the
+                // player's own here, whose hinge broke as it went in (its machine has no state then; seen in a report: the
+                // guest's door could not be put on again in that game for the rest of the session). Then it is switched on,
+                // and tried again.
+                bool revived = assembly != null && (assembly == slot.SentTo || string.IsNullOrEmpty(assembly.ActiveStateName)) && ReviveTrigger(slot, assembly);
                 why = "its trigger '" + trigger.Place + "' is " + (assembly == null ? "not there" : "switched off") + (revived ? " (switched on again)" : string.Empty);
                 return false;
             }
@@ -872,8 +874,8 @@ namespace SummerSync.Unity.World
             assembly.gameObject.SetActive(true);
             log.Info(
                 Category,
-                "Car: the trigger of '" + slot.Entry.Name + "' was left switched off by the install handed to it, and the part is not in (its hinge broke as it went in, and its"
-                + " removal took it straight off): switched on again, as the part's removal does.");
+                "Car: the trigger of '" + slot.Entry.Name + "' was left switched off by " + (assembly == slot.SentTo ? "the install handed to it" : "an install, with no state left")
+                + ", and the part is not in (its hinge broke as it went in, and its removal took it straight off): switched on again, as the part's removal does.");
             return true;
         }
 
