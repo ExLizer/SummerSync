@@ -1011,6 +1011,13 @@ namespace SummerSync.Unity
                             report.Open(null, null);
                         }
                     }
+                    else if (clicked == MenuColumn.Character)
+                    {
+                        if (!pickerFailed && !worldWindow.IsOpen && !worldWindow.Creating && !(!reportFailed && report.IsOpen))
+                        {
+                            picker.Open(null);
+                        }
+                    }
                     else if (clicked != 0 && !guest)
                     {
                         if (!pickerFailed && picker.IsOpen)
@@ -2379,7 +2386,11 @@ namespace SummerSync.Unity
 
         private void OnGuiAll()
         {
-            DrawScreens();
+            // The mod's windows draw with the UI kit (its skin, sizes and the game's fonts); what is drawn over the world as
+            // before (names, the screen of a death, the objects' labels) keeps the skin it had.
+            GUISkin plain = GUI.skin;
+            DrawScreens(plain);
+            Ui.Ui.Begin();
             if (!reportFailed)
             {
                 try
@@ -2406,17 +2417,22 @@ namespace SummerSync.Unity
             }
         }
 
-        private void DrawScreens()
+        private void DrawScreens(GUISkin plain)
         {
             if (!HostWorld.Failed)
             {
                 try
                 {
+                    Ui.Ui.Begin();
                     HostWorld.OnGUI();
                 }
                 catch (Exception exception)
                 {
                     HostWorld.Disable(exception);
+                }
+                finally
+                {
+                    GUI.skin = plain;
                 }
             }
 
@@ -2447,7 +2463,8 @@ namespace SummerSync.Unity
                 DisablePlayers(exception);
             }
 
-            // The lobby's names first: the character window, drawn after, covers them.
+            // The main menu's things, with the kit. The lobby's names first: the character window, drawn after, covers them.
+            Ui.Ui.Begin();
             if (!lobbyFailed)
             {
                 try
@@ -2465,7 +2482,7 @@ namespace SummerSync.Unity
             {
                 try
                 {
-                    picker.OnGUI(!worldsFailed && (worldWindow.IsOpen || worldWindow.Creating));
+                    picker.OnGUI();
                 }
                 catch (Exception exception)
                 {
@@ -2491,7 +2508,7 @@ namespace SummerSync.Unity
                 {
                     Core.Net.NetSession session = ModRuntime.Network.Manager.Session;
                     // Not over a window of the mod's, or the game's licence.
-                    bool covered = (!worldsFailed && (worldWindow.IsOpen || worldWindow.Creating)) || (!pickerFailed && picker.IsOpen) || !MenuColumn.InterfaceShown;
+                    bool covered = (!worldsFailed && (worldWindow.IsOpen || worldWindow.Creating)) || (!pickerFailed && picker.IsOpen) || (!reportFailed && report.IsOpen) || !MenuColumn.InterfaceShown;
                     ModUpdater.OnGUI(HostWorld.InMenu && !covered, session != null && session.State != Core.Net.SessionState.Idle);
                 }
                 catch (Exception exception)
@@ -2501,6 +2518,7 @@ namespace SummerSync.Unity
                 }
             }
 
+            GUI.skin = plain;
             if (!objectsFailed)
             {
                 try
@@ -2612,6 +2630,7 @@ namespace SummerSync.Unity
         // Steam can still deliver a goodbye and leave the lobby.
         private void OnLevelWasLoaded(int level)
         {
+            Ui.Ui.LevelLoaded();
             players.OnLevelLoaded(Application.loadedLevelName);
             HostWorld.OnLevelLoaded(Application.loadedLevelName);
             if (Application.loadedLevelName != MainMenuLevel)

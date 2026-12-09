@@ -3,6 +3,8 @@ using System.Globalization;
 using HutongGames.PlayMaker;
 using SummerSync.Core.Logging;
 using SummerSync.Core.Players;
+using SummerSync.Core.Ui;
+using SummerSync.Unity.Ui;
 using UnityEngine;
 
 namespace SummerSync.Unity.Players
@@ -10,8 +12,8 @@ namespace SummerSync.Unity.Players
     /// <summary>
     /// The window where the local player chooses which of the game's people they look like to the others
     /// (<see cref="Wardrobe"/>: the person turning slowly, and a grid of everyone's faces). It opens by itself the first
-    /// time the player is in the game world in a session, with F7 at any time, and in the main menu with its button
-    /// "Cambiar personaje" (there, the player's figure in a lobby changes as the choice moves).
+    /// time the player is in the game world in a session, with F7 at any time, and in the main menu with CHARACTER in the
+    /// menu's column (there, the player's figure in a lobby changes as the choice moves).
     ///
     /// Its second page tunes how the people move and where their heads look (<see cref="CharacterTuning"/>): the
     /// person in the picture does what is chosen (crouch, run, lie down...) while the values are moved, and the
@@ -29,7 +31,6 @@ namespace SummerSync.Unity.Players
         private const int TextureSize = 512;
         private const float SpinPerSecond = 35f;
         private const string LookComponent = "MouseLook";
-        private const float Row = 40f;
 
         private static readonly string[] KindNames = { "Standing", "Walking", "Running", "Crouching", "Crouch walking", "Lying down", "Sitting" };
         private static readonly string[] KindNamesSpanish = { "De pie", "Caminando", "Corriendo", "Agachado", "Agachado caminando", "Acostado", "Sentado" };
@@ -43,8 +44,8 @@ namespace SummerSync.Unity.Players
         private readonly LookSync looks;
         private readonly Wardrobe wardrobe = new Wardrobe();
         private bool menuMode;
-        private GUIStyle menuButtonStyle;
-        private float menuButtonFor;
+        private readonly UiText titleText = new UiText();
+        private readonly UiText[] tabTexts = { new UiText(), new UiText() };
         private readonly string[] valueTexts = new string[16];
         private readonly float[] valueShown = new float[16];
         private bool open;
@@ -70,17 +71,6 @@ namespace SummerSync.Unity.Players
         private int countIndex = -1;
         private bool countMissing;
         private bool countSpanish;
-        private GUIStyle panelStyle;
-        private GUIStyle titleStyle;
-        private GUIStyle nameStyle;
-        private GUIStyle smallStyle;
-        private GUIStyle leftStyle;
-        private GUIStyle buttonStyle;
-        private GUIStyle chooseStyle;
-        private GUIStyle tabStyle;
-        private Texture2D panelTexture;
-        private Texture2D chooseTexture;
-
         public CharacterPicker(Logger log, LookSync looks)
         {
             this.log = log;
@@ -259,99 +249,93 @@ namespace SummerSync.Unity.Players
             }
         }
 
-        /// <summary>
-        /// Draws the window, or in the main menu its button (not while another window of the mod's is up, or the game's licence
-        /// or credits cover the menu: <paramref name="otherWindow"/>). Only from OnGUI.
-        /// </summary>
-        public void OnGUI(bool otherWindow)
+        /// <summary>Draws the window. Only from OnGUI, with the UI kit begun.</summary>
+        public void OnGUI()
         {
             if (!open)
             {
-                if (World.HostWorld.InMenu && !otherWindow && Menu.MenuColumn.InterfaceShown)
-                {
-                    MenuButton();
-                }
-
                 return;
             }
 
-            Styles();
-            float width = Mathf.Min(tuning ? 940f : 980f, Screen.width - 40f);
-            float height = Mathf.Min(tuning ? 720f : 680f, Screen.height - 40f);
-            var panel = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
-            GUI.Box(panel, GUIContent.none, panelStyle);
+            float width = Mathf.Min(Screen.width - Ui.Ui.U(40f), Ui.Ui.U(tuning ? 1040f : 1100f));
+            float height = Mathf.Min(Screen.height - Ui.Ui.U(40f), Ui.Ui.U(tuning ? 820f : 760f));
+            var window = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round((Screen.height - height) * 0.5f), width, height);
+            titleText.Set(tuning ? Texts.Pick("Adjust how they move", "Ajustar cómo se mueven") : Texts.Pick("Change character", "Cambiar personaje"));
+            Rect body = Ui.Ui.Window(window, titleText);
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float line = Ui.Ui.RowOf(UiRole.Heading);
+            float small = Ui.Ui.RowOf(UiRole.Small);
+            float gap = Ui.Ui.U(8f);
+            float y = body.y;
 
             // The page that tunes how the people move is the developers' (Edition).
-            float y = panel.y + 14f;
             if (!menuMode && Edition.Developer)
             {
-                if (GUI.Button(new Rect(panel.x + 14f, y, 130f, 30f), Texts.Pick("Character", "Personaje"), tuning ? tabStyle : chooseStyle))
+                tabTexts[0].Set(Texts.Pick("Character", "Personaje"));
+                tabTexts[1].Set(Texts.Pick("Adjust", "Ajustar"));
+                int page = Ui.Ui.Tabs(new Rect(body.x, y, Ui.Ui.U(360f), control), tabTexts, tuning ? 1 : 0);
+                if ((page == 1) != tuning)
                 {
-                    tuning = false;
-                }
-
-                if (GUI.Button(new Rect(panel.x + 150f, y, 130f, 30f), Texts.Pick("Adjust", "Ajustar"), tuning ? chooseStyle : tabStyle))
-                {
-                    tuning = true;
+                    tuning = page == 1;
                     status = null;
                     defaulted = false;
                 }
 
-                y += 38f;
+                y += control + gap;
             }
 
-            GUI.Label(
-                new Rect(panel.x, y, panel.width, 36f),
-                tuning ? Texts.Pick("ADJUST HOW THEY MOVE", "AJUSTAR CÓMO SE MUEVEN") : Texts.Pick("CHANGE CHARACTER", "CAMBIAR PERSONAJE"),
-                titleStyle);
-            y += 42f;
+            float footY = body.yMax - control;
             if (!tuning)
             {
-                wardrobe.Draw(new Rect(panel.x + 24f, y, panel.width - 48f, panel.yMax - y - 90f), smallStyle);
-                float choiceWidth = 190f;
-                float buttons = panel.yMax - 82f;
-                if (GUI.Button(new Rect(panel.x + (panel.width * 0.5f) - choiceWidth - 8f, buttons, choiceWidth, 46f), Texts.Pick("Choose", "Elegir"), chooseStyle))
+                wardrobe.Draw(new Rect(body.x, y, body.width, footY - gap - y));
+                float buttonWidth = Ui.Ui.U(220f);
+                var cancel = new Rect(body.xMax - buttonWidth, footY, buttonWidth, control);
+                var choose = new Rect(cancel.x - gap - buttonWidth, footY, buttonWidth, control);
+                if (Ui.Ui.Button(choose, Texts.Pick("Choose", "Elegir"), true, UiButton.Main))
                 {
                     Close(true);
                     return;
                 }
 
-                if (GUI.Button(new Rect(panel.x + (panel.width * 0.5f) + 8f, buttons, choiceWidth, 46f), Texts.Pick("Cancel", "Cancelar"), buttonStyle))
+                if (Ui.Ui.Button(cancel, Texts.Pick("Cancel", "Cancelar")))
                 {
                     Close(false);
                     return;
                 }
 
-                GUI.Label(
-                    new Rect(panel.x, panel.yMax - 30f, panel.width, 22f),
-                    Texts.Pick("Click or arrows to choose  ·  Enter to keep it  ·  Esc to cancel", "Clic o flechas para elegir  ·  Enter para quedártelo  ·  Esc para cancelar"),
-                    smallStyle);
+                UiText keys = Ui.Ui.Of(Texts.Pick("Click or the arrows to choose   [Enter] keep it   [Esc] cancel", "Clic o las flechas para elegir   [Enter] quedártelo   [Esc] cancelar"));
+                Ui.Ui.KeyLine(new Rect(body.x, footY, choose.x - gap - body.x, control), keys, Ui.Ui.Px(UiRole.Small), UiColors.Muted, TextAnchor.MiddleLeft, false, UiFace.Body);
                 Block();
                 return;
             }
 
-            float side = tuning ? Mathf.Min(panel.width * 0.48f, height - 200f) : Mathf.Min(panel.width - 120f, height - 280f);
-            float frameX = tuning ? panel.x + 60f : panel.x + ((panel.width - side) * 0.5f);
-            var frame = new Rect(frameX, y, side, side);
-            if (picture != null)
+            // The person on the left, with a way to the one before and after; the values on the right.
+            float arrow = Ui.Ui.U(44f);
+            float side = Mathf.Round(Mathf.Min(body.width * 0.42f, footY - gap - y - line - small - gap));
+            var frame = new Rect(body.x + arrow + gap, y, side, side);
+            Ui.Ui.Fill(frame, UiColors.MaroonDark);
+            if (picture != null && Event.current.type == EventType.Repaint)
             {
                 GUI.DrawTexture(frame, picture, ScaleMode.ScaleToFit, false);
             }
 
-            if (GUI.Button(new Rect(frame.x - 50f, frame.y + (side * 0.5f) - 30f, 44f, 60f), "<", buttonStyle))
+            Ui.Ui.Frame(frame, UiColors.White, Ui.Ui.Line);
+            float arrowHeight = Ui.Ui.U(64f);
+            float arrowY = Mathf.Round(frame.y + ((side - arrowHeight) * 0.5f));
+            if (Ui.Ui.Button(new Rect(frame.x - gap - arrow, arrowY, arrow, arrowHeight), "<"))
             {
                 Step(-1);
             }
 
-            if (GUI.Button(new Rect(frame.xMax + 6f, frame.y + (side * 0.5f) - 30f, 44f, 60f), ">", buttonStyle))
+            if (Ui.Ui.Button(new Rect(frame.xMax + gap, arrowY, arrow, arrowHeight), ">"))
             {
                 Step(1);
             }
 
-            float under = frame.yMax + 8f;
+            float under = frame.yMax + gap;
             Characters.Look look = Characters.At(index);
-            GUI.Label(new Rect(frame.x - 40f, under, side + 80f, 32f), look == null ? Texts.Pick("Capsule", "Cápsula") : look.Shown, nameStyle);
-            under += 32f;
+            Ui.Ui.Label(new Rect(frame.x, under, side, line), Ui.Ui.Of(look == null ? Texts.Pick("Capsule", "Cápsula") : look.Shown), UiFace.Caps, UiRole.Heading, UiColors.Yellow, TextAnchor.MiddleCenter, true);
+            under += line;
             bool missing = preview == null && look != null;
             if (countText == null || countIndex != index || countMissing != missing || countSpanish != Texts.Spanish)
             {
@@ -362,31 +346,29 @@ namespace SummerSync.Unity.Players
                     + (missing ? Texts.Pick("  ·  not in this world", "  ·  no está en este mundo") : string.Empty);
             }
 
-            GUI.Label(new Rect(frame.x - 40f, under, side + 80f, 22f), countText, smallStyle);
-            under += 30f;
+            Ui.Ui.Label(new Rect(frame.x, under, side, small), Ui.Ui.Of(countText), UiFace.Body, UiRole.Small, UiColors.Muted, TextAnchor.MiddleCenter);
 
-            if (tuning)
+            float right = frame.xMax + gap + arrow + Ui.Ui.U(28f);
+            DrawTuning(new Rect(right, y, body.xMax - right, footY - gap - y), look);
+
+            float closeWidth = Ui.Ui.U(200f);
+            if (Ui.Ui.Button(new Rect(body.xMax - closeWidth, footY, closeWidth, control), Texts.Pick("Close", "Cerrar")))
             {
-                DrawTuning(new Rect(frame.xMax + 70f, y, panel.xMax - frame.xMax - 90f, panel.yMax - y - 50f), look);
-                if (GUI.Button(new Rect(frame.x, under, side, 40f), Texts.Pick("Close", "Cerrar"), buttonStyle))
-                {
-                    Close(false);
-                    return;
-                }
-
-                string said = status;
-                if (said == null)
-                {
-                    said = defaulted
-                        ? Texts.Pick("Default values for what is shown (press Save to keep them).", "Valores de fábrica para lo que se ve (falta Guardar para que quede).")
-                        : Texts.Pick(
-                            "Changes show in the view and on the other players. \"Save\" keeps them for next time.",
-                            "Los cambios se ven en la vista y en los demás jugadores. \"Guardar\" los deja para la próxima vez.");
-                }
-
-                GUI.Label(new Rect(panel.x, panel.yMax - 30f, panel.width, 22f), said, smallStyle);
+                Close(false);
+                return;
             }
 
+            string said = status;
+            if (said == null)
+            {
+                said = defaulted
+                    ? Texts.Pick("Default values for what is shown (press Save to keep them).", "Valores de fábrica para lo que se ve (falta Guardar para que quede).")
+                    : Texts.Pick(
+                        "Changes show in the view and on the other players. \"Save\" keeps them for next time.",
+                        "Los cambios se ven en la vista y en los demás jugadores. \"Guardar\" los deja para la próxima vez.");
+            }
+
+            Ui.Ui.Cell(new Rect(body.x, footY, body.width - closeWidth - gap, control), Ui.Ui.Of(said), UiColors.Muted);
             Block();
         }
 
@@ -395,39 +377,43 @@ namespace SummerSync.Unity.Players
         // switched off while the window is open (Menu.MenuClicks).
         private static void Block()
         {
-            GUI.Button(new Rect(0f, 0f, Screen.width, Screen.height), GUIContent.none, GUIStyle.none);
+            GUI.Button(new Rect(0f, 0f, Screen.width, Screen.height), GUIContent.none, UiSkin.Bare);
         }
 
         // The values of what is being shown, and the head of the person on the picture.
         private void DrawTuning(Rect area, Characters.Look look)
         {
             PoseSettings settings = CharacterTuning.Settings;
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float gap = Ui.Ui.U(8f);
+            float arrow = Ui.Ui.U(44f);
+            float row = Ui.Ui.U(50f);
             float y = area.y;
-            if (GUI.Button(new Rect(area.x, y, 36f, 32f), "<", buttonStyle))
+            if (Ui.Ui.Button(new Rect(area.x, y, arrow, control), "<"))
             {
                 kind = (kind + Kinds.Length - 1) % Kinds.Length;
             }
 
-            GUI.Label(new Rect(area.x + 40f, y, area.width - 80f, 32f), (Texts.Spanish ? KindNamesSpanish : KindNames)[kind], nameStyle);
-            if (GUI.Button(new Rect(area.xMax - 36f, y, 36f, 32f), ">", buttonStyle))
+            Ui.Ui.Label(new Rect(area.x + arrow, y, area.width - (2f * arrow), control), Ui.Ui.Of((Texts.Spanish ? KindNamesSpanish : KindNames)[kind]), UiFace.Caps, UiRole.Heading, UiColors.Yellow, TextAnchor.MiddleCenter, true);
+            if (Ui.Ui.Button(new Rect(area.xMax - arrow, y, arrow, control), ">"))
             {
                 kind = (kind + 1) % Kinds.Length;
             }
 
-            y += 40f;
-            if (GUI.Button(new Rect(area.x, y, area.width, 28f), (Texts.Spanish ? ViewNamesSpanish : ViewNames)[view], tabStyle))
+            y += control + gap;
+            if (Ui.Ui.Button(new Rect(area.x, y, area.width, control), (Texts.Spanish ? ViewNamesSpanish : ViewNames)[view]))
             {
                 view = (view + 1) % ViewNames.Length;
             }
 
-            y += 38f;
+            y += control + gap;
             PoseValue[] group = GroupOf(Kinds[kind]);
             int slot = 0;
             for (int i = 0; group != null && i < group.Length; i++, slot++)
             {
                 PoseValue value = group[i];
                 float now = settings[value];
-                float moved = Slider(new Rect(area.x, y, area.width, Row), value.Label, now, value.Least, value.Most, slot);
+                float moved = Slider(new Rect(area.x, y, area.width, row), value.Label, now, value.Least, value.Most, slot);
                 if (moved != now)
                 {
                     settings.Set(value, moved);
@@ -435,25 +421,27 @@ namespace SummerSync.Unity.Players
                     defaulted = false;
                 }
 
-                y += Row;
+                y += row;
             }
 
             if (group == null)
             {
-                GUI.Label(
-                    new Rect(area.x, y, area.width, 44f),
-                    Texts.Pick("This animation is the game's: it has no values of its own.", "Esta animación es del juego: no tiene valores propios."),
-                    leftStyle);
-                y += 44f;
+                Ui.Ui.Paragraph(
+                    new Rect(area.x, y, area.width, row),
+                    Ui.Ui.Of(Texts.Pick("This animation is the game's: it has no values of its own.", "Esta animación es del juego: no tiene valores propios.")),
+                    UiFace.Body,
+                    Ui.Ui.Px(UiRole.Small),
+                    UiColors.Muted);
+                y += row;
             }
 
-            y += 8f;
+            y += gap;
             if (look != null)
             {
                 for (int axis = 0; axis < 3; axis++, slot++)
                 {
                     float now = settings.Head(look.Index, axis);
-                    float moved = Slider(new Rect(area.x, y, area.width, Row), (Texts.Spanish ? HeadNamesSpanish : HeadNames)[axis], now, -PoseSettings.HeadTune, PoseSettings.HeadTune, slot);
+                    float moved = Slider(new Rect(area.x, y, area.width, row), (Texts.Spanish ? HeadNamesSpanish : HeadNames)[axis], now, -PoseSettings.HeadTune, PoseSettings.HeadTune, slot);
                     if (moved != now)
                     {
                         settings.SetHead(look.Index, axis, Mathf.Round(moved * 2f) * 0.5f);
@@ -461,19 +449,19 @@ namespace SummerSync.Unity.Players
                         defaulted = false;
                     }
 
-                    y += Row;
+                    y += row;
                 }
             }
 
-            y += 10f;
-            float half = (area.width - 10f) * 0.5f;
-            if (GUI.Button(new Rect(area.x, y, half, 40f), Texts.Pick("Save", "Guardar"), chooseStyle))
+            y += gap;
+            float half = Mathf.Floor((area.width - gap) * 0.5f);
+            if (Ui.Ui.Button(new Rect(area.x, y, half, control), Texts.Pick("Save", "Guardar"), true, UiButton.Main))
             {
                 status = CharacterTuning.Save();
                 defaulted = false;
             }
 
-            if (GUI.Button(new Rect(area.x + half + 10f, y, half, 40f), Texts.Pick("Defaults", "De fábrica"), buttonStyle))
+            if (Ui.Ui.Button(new Rect(area.xMax - half, y, half, control), Texts.Pick("Defaults", "De fábrica")))
             {
                 if (group != null)
                 {
@@ -499,9 +487,11 @@ namespace SummerSync.Unity.Players
                 valueTexts[slot] = value.ToString(Mathf.Abs(most - least) <= 2f ? "0.00" : "0.#", CultureInfo.InvariantCulture);
             }
 
-            GUI.Label(new Rect(area.x, area.y, area.width - 60f, 20f), label, leftStyle);
-            GUI.Label(new Rect(area.xMax - 60f, area.y, 60f, 20f), valueTexts[slot], leftStyle);
-            return GUI.HorizontalSlider(new Rect(area.x, area.y + 22f, area.width, 14f), value, least, most);
+            float small = Ui.Ui.RowOf(UiRole.Small);
+            float number = Ui.Ui.U(70f);
+            Ui.Ui.Label(new Rect(area.x, area.y, area.width - number, small), Ui.Ui.Of(label), UiFace.Body, UiRole.Small, UiColors.White);
+            Ui.Ui.Label(new Rect(area.xMax - number, area.y, number, small), Ui.Ui.Of(valueTexts[slot]), UiFace.Body, UiRole.Small, UiColors.Yellow, TextAnchor.MiddleRight);
+            return GUI.HorizontalSlider(new Rect(area.x, area.y + small + Ui.Ui.U(2f), area.width, Ui.Ui.U(14f)), value, least, most);
         }
 
         private static PoseValue[] GroupOf(PoseKind shown)
@@ -527,23 +517,6 @@ namespace SummerSync.Unity.Players
         private void Step(int by)
         {
             wardrobe.Step(by);
-        }
-
-        // In the main menu, when the window is closed: the way to open it.
-        private void MenuButton()
-        {
-            float k = Mathf.Max(1f, Screen.height / 1080f);
-            if (menuButtonStyle == null || menuButtonFor != k)
-            {
-                Styles();
-                menuButtonFor = k;
-                menuButtonStyle = new GUIStyle(chooseStyle) { fontSize = Mathf.RoundToInt(17 * k) };
-            }
-
-            if (GUI.Button(new Rect(24f * k, Screen.height - (52f * k), 240f * k, 40f * k), Texts.Pick("Change character", "Cambiar personaje"), menuButtonStyle))
-            {
-                Open(null);
-            }
         }
 
         private void ShowPerson()
@@ -578,7 +551,7 @@ namespace SummerSync.Unity.Players
             camera.targetTexture = picture;
             camera.cullingMask = 1 << layer;
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(0.13f, 0.14f, 0.16f);
+            camera.backgroundColor = UiColors.MaroonDark;
             camera.fieldOfView = 38f;
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 20f;
@@ -658,42 +631,6 @@ namespace SummerSync.Unity.Players
             }
 
             return 31;
-        }
-
-        private void Styles()
-        {
-            if (panelStyle != null)
-            {
-                return;
-            }
-
-            panelTexture = Solid(new Color(0.07f, 0.08f, 0.1f, 0.94f));
-            chooseTexture = Solid(new Color(0.18f, 0.55f, 0.32f, 1f));
-            panelStyle = new GUIStyle(GUI.skin.box);
-            panelStyle.normal.background = panelTexture;
-            titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 26, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            titleStyle.normal.textColor = new Color(0.95f, 0.85f, 0.55f);
-            nameStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            nameStyle.normal.textColor = Color.white;
-            smallStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, alignment = TextAnchor.MiddleCenter, wordWrap = true };
-            smallStyle.normal.textColor = new Color(0.7f, 0.72f, 0.75f);
-            leftStyle = new GUIStyle(GUI.skin.label) { fontSize = 14, alignment = TextAnchor.MiddleLeft, wordWrap = true };
-            leftStyle.normal.textColor = new Color(0.88f, 0.9f, 0.92f);
-            buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 18, fontStyle = FontStyle.Bold };
-            tabStyle = new GUIStyle(GUI.skin.button) { fontSize = 15 };
-            chooseStyle = new GUIStyle(buttonStyle) { fontSize = 16 };
-            chooseStyle.normal.background = chooseTexture;
-            chooseStyle.hover.background = chooseTexture;
-            chooseStyle.normal.textColor = Color.white;
-            chooseStyle.hover.textColor = Color.white;
-        }
-
-        private static Texture2D Solid(Color color)
-        {
-            var texture = new Texture2D(1, 1);
-            texture.SetPixel(0, 0, color);
-            texture.Apply();
-            return texture;
         }
     }
 }

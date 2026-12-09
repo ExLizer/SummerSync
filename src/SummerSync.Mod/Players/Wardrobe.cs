@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using SummerSync.Core.Players;
+using SummerSync.Core.Ui;
+using SummerSync.Unity.Ui;
 using UnityEngine;
 
 namespace SummerSync.Unity.Players
@@ -41,11 +43,9 @@ namespace SummerSync.Unity.Players
         private double clock;
         private LookCache cache;
         private Shader fallback;
-        private GUIStyle tileName;
-        private GUIStyle tileDim;
-        private GUIStyle bigName;
-        private Texture2D selectedTexture;
-        private Texture2D tileTexture;
+        private readonly UiText missingText = new UiText();
+        private int missingShown = -1;
+        private bool missingSpanish;
 
         /// <summary>The look picked on the page, an index of <see cref="Characters.All"/> or <see cref="Capsule"/>.</summary>
         public int Selected { get; private set; }
@@ -76,7 +76,7 @@ namespace SummerSync.Unity.Players
             lens.enabled = false;
             lens.cullingMask = 1 << layer;
             lens.clearFlags = CameraClearFlags.SolidColor;
-            lens.backgroundColor = new Color(0.13f, 0.14f, 0.16f);
+            lens.backgroundColor = UiColors.MaroonDark;
             lens.nearClipPlane = 0.1f;
             lens.farClipPlane = 20f;
             lens.renderingPath = RenderingPath.Forward;
@@ -179,19 +179,23 @@ namespace SummerSync.Unity.Players
             Aim(new Vector3(0f, 1.0f, 3.2f), new Vector3(0f, 0.92f, 0f), 36f, picture);
         }
 
-        /// <summary>Draws the page in <paramref name="area"/>. Only from OnGUI.</summary>
-        public void Draw(Rect area, GUIStyle small)
+        /// <summary>Draws the page in <paramref name="area"/>. Only from OnGUI, with the UI kit begun.</summary>
+        public void Draw(Rect area)
         {
-            Styles();
-            float side = Mathf.Min(area.height - 40f, area.width * 0.42f);
+            float gap = Ui.Ui.U(20f);
+            float line = Ui.Ui.RowOf(UiRole.Heading);
+            float side = Mathf.Round(Mathf.Min(area.height - line - Ui.Ui.U(60f), area.width * 0.4f));
             var frame = new Rect(area.x, area.y, side, side);
-            if (picture != null)
+            Ui.Ui.Fill(frame, UiColors.MaroonDark);
+            if (picture != null && Event.current.type == EventType.Repaint)
             {
                 GUI.DrawTexture(frame, picture, ScaleMode.ScaleToFit, false);
             }
 
-            Characters.Look look = Characters.At(Selected);
-            GUI.Label(new Rect(frame.x, frame.yMax + 4f, side, 32f), look == null ? Texts.Pick("Capsule", "Cápsula") : look.Shown, bigName);
+            Ui.Ui.Frame(frame, UiColors.White, Ui.Ui.Line);
+            float y = frame.yMax + Ui.Ui.U(6f);
+            Ui.Ui.Label(new Rect(frame.x, y, side, line), Ui.Ui.Of(NameOf(Selected)), UiFace.Caps, UiRole.Heading, UiColors.Yellow, TextAnchor.MiddleCenter, true);
+            y += line;
             int missing = 0;
             for (int i = 0; i < order.Count; i++)
             {
@@ -200,31 +204,39 @@ namespace SummerSync.Unity.Players
 
             if (missing > 0)
             {
-                GUI.Label(
-                    new Rect(frame.x, frame.yMax + 40f, side, 44f),
-                    missing + Texts.Pick(
+                if (missing != missingShown || missingSpanish != Texts.Spanish)
+                {
+                    missingShown = missing;
+                    missingSpanish = Texts.Spanish;
+                    missingText.Set(missing + Texts.Pick(
                         " not kept yet: they are kept on their own when you enter a world where that person is.",
-                        " sin guardar todavía: se guardan solos al entrar a un mundo donde está esa persona."),
-                    small);
+                        " sin guardar todavía: se guardan solos al entrar a un mundo donde está esa persona."));
+                }
+
+                Ui.Ui.Paragraph(new Rect(frame.x, y, side, area.yMax - y), missingText, UiFace.Body, Ui.Ui.Px(UiRole.Small), UiColors.Muted, TextAnchor.UpperCenter);
             }
 
             // The grid: as many rows as it takes, each tile as wide as fits.
-            var grid = new Rect(frame.xMax + 20f, area.y, area.xMax - frame.xMax - 20f, area.height);
+            var grid = new Rect(frame.xMax + gap, area.y, area.xMax - frame.xMax - gap, area.height);
             int rows = (order.Count + Columns - 1) / Columns;
-            float gap = 8f;
-            float tileWidth = (grid.width - ((Columns - 1) * gap)) / Columns;
-            float tileHeight = Mathf.Min(tileWidth * 1.3f, (grid.height - ((rows - 1) * gap)) / rows);
+            float space = Ui.Ui.U(8f);
+            float inset = Ui.Ui.U(4f);
+            float label = Ui.Ui.RowOf(UiRole.Small);
+            float tileWidth = Mathf.Floor((grid.width - ((Columns - 1) * space)) / Columns);
+            float tileHeight = Mathf.Floor(Mathf.Min(tileWidth * 1.3f, (grid.height - ((rows - 1) * space)) / rows));
             for (int i = 0; i < order.Count; i++)
             {
                 int column = i % Columns;
                 int row = i / Columns;
-                var tile = new Rect(grid.x + (column * (tileWidth + gap)), grid.y + (row * (tileHeight + gap)), tileWidth, tileHeight);
+                var tile = new Rect(grid.x + (column * (tileWidth + space)), grid.y + (row * (tileHeight + space)), tileWidth, tileHeight);
                 int candidate = order[i];
                 bool has = Has(candidate);
-                GUI.DrawTexture(tile, candidate == Selected ? selectedTexture : tileTexture);
-                var inner = new Rect(tile.x + 3f, tile.y + 3f, tile.width - 6f, tile.height - 26f);
+                bool chosen = candidate == Selected;
+                bool hot = has && tile.Contains(Event.current.mousePosition);
+                Ui.Ui.Fill(tile, chosen ? UiColors.RowChosen : (hot ? UiColors.MaroonLight : UiColors.MaroonDeep));
+                var inner = new Rect(tile.x + inset, tile.y + inset, tile.width - (2f * inset), tile.height - (2f * inset) - label);
                 RenderTexture face;
-                if (faces.TryGetValue(candidate, out face) && face != null)
+                if (Event.current.type == EventType.Repaint && faces.TryGetValue(candidate, out face) && face != null)
                 {
                     Color before = GUI.color;
                     if (!has)
@@ -236,14 +248,25 @@ namespace SummerSync.Unity.Players
                     GUI.color = before;
                 }
 
-                Characters.Look named = Characters.At(candidate);
-                GUI.Label(new Rect(tile.x, tile.yMax - 24f, tile.width, 22f), named == null ? Texts.Pick("Capsule", "Cápsula") : named.Shown, has ? tileName : tileDim);
-                if (has && GUI.Button(tile, GUIContent.none, GUIStyle.none))
+                Ui.Ui.Frame(tile, chosen ? UiColors.Yellow : (hot ? UiColors.White : UiColors.Alpha(UiColors.White, 0.4f)), chosen ? Ui.Ui.Line * 2f : Ui.Ui.Line);
+                Ui.Ui.Label(
+                    new Rect(tile.x + inset, inner.yMax, tile.width - (2f * inset), label),
+                    Ui.Ui.Of(NameOf(candidate)),
+                    UiFace.Body,
+                    UiRole.Small,
+                    has ? (chosen ? UiColors.Yellow : UiColors.White) : UiColors.Disabled,
+                    TextAnchor.MiddleCenter);
+                if (has && GUI.Button(tile, GUIContent.none, UiSkin.Bare))
                 {
                     Selected = candidate;
                 }
             }
+        }
 
+        private static string NameOf(int look)
+        {
+            Characters.Look named = Characters.At(look);
+            return named == null ? Texts.Pick("Capsule", "Cápsula") : named.Shown;
         }
 
         private void DrawFace(int look)
@@ -344,31 +367,6 @@ namespace SummerSync.Unity.Players
             }
 
             return 30;
-        }
-
-        private void Styles()
-        {
-            if (tileName != null)
-            {
-                return;
-            }
-
-            tileName = new GUIStyle(GUI.skin.label) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Clip };
-            tileName.normal.textColor = Color.white;
-            tileDim = new GUIStyle(tileName);
-            tileDim.normal.textColor = new Color(0.5f, 0.5f, 0.52f);
-            bigName = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            bigName.normal.textColor = Color.white;
-            selectedTexture = Solid(new Color(0.85f, 0.7f, 0.2f, 1f));
-            tileTexture = Solid(new Color(0.2f, 0.21f, 0.24f, 1f));
-        }
-
-        private static Texture2D Solid(Color color)
-        {
-            var texture = new Texture2D(1, 1);
-            texture.SetPixel(0, 0, color);
-            texture.Apply();
-            return texture;
         }
     }
 }

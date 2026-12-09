@@ -58,7 +58,7 @@ Cómo se juega
   Steam) estando en el menú principal, esperá a que llegue el mundo del host y
   apretá ENTER GAME. Jugás en el mundo del host; tu propia partida no se toca
   nunca.
-- Tu personaje: "Cambiar personaje" en el menú principal, o F7 en el juego.
+- Tu personaje: CHARACTER en el menú principal, o F7 en el juego.
 - Chat: apretá Y, escribí y Enter para mandárselo a todos (Esc lo cierra).
   Anda también en el menú principal, una vez conectados, y el juego no
   reacciona a lo que escribís. La tecla se cambia en las teclas del mod.

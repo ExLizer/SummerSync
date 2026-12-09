@@ -9,8 +9,10 @@ using SummerSync.Core;
 using SummerSync.Core.Logging;
 using SummerSync.Core.Net;
 using SummerSync.Core.Reports;
+using SummerSync.Core.Ui;
 using SummerSync.Unity.Net;
 using SummerSync.Unity.Players;
+using SummerSync.Unity.Ui;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -69,7 +71,6 @@ namespace SummerSync.Unity.Reports
         private readonly Func<Transform, string> snapshot;
         private readonly List<ReportNotice> arrived = new List<ReportNotice>();
         private readonly bool[] ticked = new bool[ReportRequest.Tags.Length];
-        private readonly GUIContent content = new GUIContent();
         private Stage stage = Stage.Closed;
         private string description = string.Empty;
         private string contact = string.Empty;
@@ -94,22 +95,20 @@ namespace SummerSync.Unity.Reports
         private bool inMenuBefore;
         private bool holdingGame;
 
-        private GUIStyle panelStyle;
-        private GUIStyle titleStyle;
-        private GUIStyle textStyle;
-        private GUIStyle smallStyle;
-        private GUIStyle codeStyle;
-        private GUIStyle rightStyle;
-        private GUIStyle workingStyle;
-        private GUIStyle buttonStyle;
-        private GUIStyle sendStyle;
-        private GUIStyle fieldStyle;
-        private GUIStyle areaStyle;
-        private GUIStyle toggleStyle;
-        private Texture2D panelTexture;
-        private Texture2D sendTexture;
-        private Texture2D noticeTexture;
-        private float styledFor;
+        // What the window shows, made again only when what makes it changes.
+        private readonly UiText descriptionText = new UiText();
+        private readonly UiText countText = new UiText();
+        private readonly UiText groupText = new UiText();
+        private readonly UiText workingText = new UiText();
+        private readonly UiText codeText = new UiText();
+        private readonly UiText problemText = new UiText();
+        private readonly UiText noticeText = new UiText();
+        private readonly UiText howText = new UiText();
+        private int countShown = -1;
+        private string groupShown;
+        private int workingShown = -1;
+        private string noticeShown;
+        private bool shownSpanish;
 
         public ReportWindow(Logger log, NetworkManager manager, Func<Transform, string> snapshot)
         {
@@ -324,7 +323,7 @@ namespace SummerSync.Unity.Reports
             }
         }
 
-        /// <summary>Draws the window, or the notice of another player's report. Only from OnGUI.</summary>
+        /// <summary>Draws the window, or the notice of another player's report. Only from OnGUI, with the UI kit begun.</summary>
         public void OnGUI(bool cursorFree)
         {
             if (releaseFocus)
@@ -333,7 +332,15 @@ namespace SummerSync.Unity.Reports
                 GUIUtility.keyboardControl = 0;
             }
 
-            Styles();
+            if (shownSpanish != Texts.Spanish)
+            {
+                shownSpanish = Texts.Spanish;
+                countShown = -1;
+                groupShown = null;
+                workingShown = -1;
+                noticeShown = null;
+            }
+
             if (!IsOpen)
             {
                 DrawNotice(cursorFree);
@@ -346,47 +353,61 @@ namespace SummerSync.Unity.Reports
                 return;
             }
 
-            float k = styledFor;
-            float width = Mathf.Min(700f * k, Screen.width - 40f);
-            float height = Mathf.Min(stage == Stage.Compose ? ComposeHeight(width - (44f * k), k) : 330f * k, Screen.height - 40f);
-            var panel = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round((Screen.height - height) * 0.5f), width, height);
-            GUI.Box(panel, GUIContent.none, panelStyle);
-            float x = panel.x + (22f * k);
-            float inner = panel.width - (44f * k);
-            float y = panel.y + (16f * k);
-            GUI.Label(new Rect(panel.x, y, panel.width, 34f * k), Texts.Pick("REPORT A BUG", "REPORTAR UN BUG"), titleStyle);
-            y += 42f * k;
+            float pad = Ui.Ui.U(12f);
+            float width = Mathf.Min(Ui.Ui.U(760f), Screen.width - Ui.Ui.U(40f));
+            float inner = width - (2f * pad);
+            float content = stage == Stage.Compose ? ComposeHeight(inner) : Ui.Ui.U(300f);
+            float height = Mathf.Min((3f * pad) + Ui.Ui.RowOf(UiRole.Title) + content, Screen.height - Ui.Ui.U(40f));
+            var window = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round((Screen.height - height) * 0.5f), width, height);
+            Rect body = Ui.Ui.Window(window, Ui.Ui.Of(Texts.Pick("Report a bug", "Reportar un bug")));
             switch (stage)
             {
                 case Stage.Compose:
-                    DrawCompose(panel, x, inner, y, k);
+                    DrawCompose(body);
                     break;
                 case Stage.Packing:
                 case Stage.Sending:
-                    DrawWorking(panel, x, inner, y, k);
+                    DrawWorking(body);
                     break;
                 case Stage.Sent:
-                    DrawSent(panel, x, inner, y, k);
+                    DrawSent(body);
                     break;
                 case Stage.Failed:
-                    DrawFailed(panel, x, inner, y, k);
+                    DrawFailed(body);
                     break;
             }
         }
 
-        // The compose page's height: its fixed rows, and the two paragraphs at the width they wrap to.
-        private float ComposeHeight(float inner, float k)
+        // The compose page's height: its rows, and the paragraphs at the width they wrap to.
+        private float ComposeHeight(float inner)
         {
-            float height = (16f + 42f + 26f + 128f + 26f + 64f + 26f + 40f + 6f + 8f + 46f + 18f) * k;
-            content.text = Notice();
-            height += smallStyle.CalcHeight(content, inner);
+            float line = Ui.Ui.RowOf(UiRole.Body);
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float gap = Ui.Ui.U(10f);
+            float height = line + DescriptionHeight() + gap + line + (2f * control) + gap + line + control + gap
+                + Ui.Ui.ParagraphHeight(Ui.Ui.Of(Notice()), UiFace.Body, Ui.Ui.Px(UiRole.Small), inner) + gap + control;
             if (group != null)
             {
-                content.text = GroupLine();
-                height += textStyle.CalcHeight(content, inner) + (12f * k);
+                height += Ui.Ui.ParagraphHeight(GroupText(), UiFace.Body, Ui.Ui.Px(UiRole.Body), inner) + gap;
             }
 
             return height;
+        }
+
+        private static float DescriptionHeight()
+        {
+            return Ui.Ui.U(150f);
+        }
+
+        private UiText GroupText()
+        {
+            if (!ReferenceEquals(groupShown, group))
+            {
+                groupShown = group;
+                groupText.Set(GroupLine());
+            }
+
+            return groupText;
         }
 
         private string GroupLine()
@@ -403,21 +424,50 @@ namespace SummerSync.Unity.Reports
                 "Qué se manda: los logs del mod (el de esta partida y hasta cinco anteriores), sus ajustes y teclas, el output_log.txt del juego, el registro de error del último cierre inesperado del juego si tuvo uno hace poco, y una foto de la sesión en este momento (jugadores, vehículos, objetos). Llevan los nombres e identificadores de Steam de los jugadores y lo que se dijo en el chat. La carpeta de tu usuario de Windows se saca de las rutas. No se manda nada más, y nada hasta que aprietes Enviar.");
         }
 
-        private void DrawCompose(Rect panel, float x, float inner, float y, float k)
+        // The footer: the key line at the left, and the two buttons at the right (the first, the window's main one). Which was
+        // pressed: 1, 2, or 0.
+        private static int Footer(Rect body, string first, string second, string keys)
         {
-            if (group != null)
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float gap = Ui.Ui.U(8f);
+            float buttonWidth = Ui.Ui.U(220f);
+            float y = body.yMax - control;
+            var right = new Rect(body.xMax - buttonWidth, y, buttonWidth, control);
+            var left = new Rect(right.x - gap - buttonWidth, y, buttonWidth, control);
+            Ui.Ui.KeyLine(new Rect(body.x, y, left.x - gap - body.x, control), Ui.Ui.Of(keys), Ui.Ui.Px(UiRole.Small), UiColors.Muted, TextAnchor.MiddleLeft, false, UiFace.Body);
+            if (Ui.Ui.Button(left, first, true, UiButton.Main))
             {
-                y = Paragraph(x, y, inner, GroupLine(), textStyle);
-                y += 6f * k;
+                return 1;
             }
 
-            content.text = Texts.Pick("What happened?", "¿Qué pasó?");
-            GUI.Label(new Rect(x, y, inner, 24f * k), content, textStyle);
-            string count = description.Length + " / " + ReportRequest.MaxDescription;
-            GUI.Label(new Rect(x, y, inner, 24f * k), count, rightStyle);
-            y += 26f * k;
+            return Ui.Ui.Button(right, second) ? 2 : 0;
+        }
+
+        private void DrawCompose(Rect body)
+        {
+            float line = Ui.Ui.RowOf(UiRole.Body);
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float gap = Ui.Ui.U(10f);
+            float y = body.y;
+            if (group != null)
+            {
+                UiText said = GroupText();
+                float high = Ui.Ui.ParagraphHeight(said, UiFace.Body, Ui.Ui.Px(UiRole.Body), body.width);
+                Ui.Ui.Paragraph(new Rect(body.x, y, body.width, high), said, UiFace.Body, Ui.Ui.Px(UiRole.Body), UiColors.Yellow);
+                y += high + gap;
+            }
+
+            Ui.Ui.Body(new Rect(body.x, y, body.width, line), Ui.Ui.Of(Texts.Pick("What happened?", "¿Qué pasó?")), UiColors.White);
+            if (countShown != description.Length)
+            {
+                countShown = description.Length;
+                countText.Set(description.Length.ToString(CultureInfo.InvariantCulture) + " / " + ReportRequest.MaxDescription.ToString(CultureInfo.InvariantCulture));
+            }
+
+            Ui.Ui.Label(new Rect(body.x, y, body.width, line), countText, UiFace.Body, UiRole.Small, UiColors.Muted, TextAnchor.MiddleRight);
+            y += line;
             GUI.SetNextControlName(TextControl);
-            string typed = GUI.TextArea(new Rect(x, y, inner, 120f * k), description ?? string.Empty, ReportRequest.MaxDescription, areaStyle);
+            string typed = Ui.Ui.TextArea(new Rect(body.x, y, body.width, DescriptionHeight()), description ?? string.Empty, ReportRequest.MaxDescription, descriptionText);
             description = typed.Length > ReportRequest.MaxDescription ? typed.Substring(0, ReportRequest.MaxDescription) : typed;
             if (focus)
             {
@@ -425,31 +475,36 @@ namespace SummerSync.Unity.Reports
                 GUI.FocusControl(TextControl);
             }
 
-            y += 128f * k;
-            GUI.Label(new Rect(x, y, inner, 24f * k), Texts.Pick("What was it about? (tick any)", "¿De qué se trataba? (marcá los que quieras)"), textStyle);
-            y += 26f * k;
-            float column = inner / 3f;
+            y += DescriptionHeight() + gap;
+            Ui.Ui.Body(new Rect(body.x, y, body.width, line), Ui.Ui.Of(Texts.Pick("What was it about? (tick any)", "¿De qué se trataba? (marcá los que quieras)")), UiColors.White);
+            y += line;
+            float column = Mathf.Floor(body.width / 3f);
             for (int i = 0; i < ticked.Length; i++)
             {
-                var place = new Rect(x + (column * (i % 3)), y + (30f * k * (i / 3)), column - (6f * k), 28f * k);
-                ticked[i] = GUI.Toggle(place, ticked[i], " " + Texts.Pick(TagsEnglish[i], TagsSpanish[i]), toggleStyle);
+                var place = new Rect(body.x + (column * (i % 3)), y + (control * (i / 3)), column - Ui.Ui.U(8f), control);
+                ticked[i] = Ui.Ui.Check(place, ticked[i], Ui.Ui.Of(Texts.Pick(TagsEnglish[i], TagsSpanish[i])));
             }
 
-            y += 64f * k;
-            GUI.Label(new Rect(x, y, inner, 24f * k), Texts.Pick("Your Discord user name (optional, if we may ask you about it)", "Tu usuario de Discord (opcional, por si te preguntamos algo)"), textStyle);
-            y += 26f * k;
-            contact = GUI.TextField(new Rect(x, y, inner * 0.6f, 30f * k), contact ?? string.Empty, ReportRequest.MaxContact, fieldStyle);
-            y += 40f * k;
-            y = Paragraph(x, y, inner, Notice(), smallStyle);
-            float buttonWidth = 200f * k;
-            float buttons = Mathf.Max(y + (8f * k), panel.yMax - (62f * k));
-            if (GUI.Button(new Rect(panel.x + (panel.width * 0.5f) - buttonWidth - (8f * k), buttons, buttonWidth, 46f * k), group != null ? Texts.Pick("Send mine", "Mandar el mío") : Texts.Pick("Send", "Enviar"), sendStyle))
+            y += (2f * control) + gap;
+            Ui.Ui.Body(new Rect(body.x, y, body.width, line), Ui.Ui.Of(Texts.Pick("Your Discord user name (optional, if we may ask you about it)", "Tu usuario de Discord (opcional, por si te preguntamos algo)")), UiColors.White);
+            y += line;
+            contact = Ui.Ui.Field(new Rect(body.x, y, Mathf.Round(body.width * 0.6f), control), contact ?? string.Empty, ReportRequest.MaxContact);
+            y += control + gap;
+            UiText notice = Ui.Ui.Of(Notice());
+            int small = Ui.Ui.Px(UiRole.Small);
+            Ui.Ui.Paragraph(new Rect(body.x, y, body.width, Ui.Ui.ParagraphHeight(notice, UiFace.Body, small, body.width)), notice, UiFace.Body, small, UiColors.Muted);
+            int pressed = Footer(
+                body,
+                group != null ? Texts.Pick("Send mine", "Mandar el mío") : Texts.Pick("Send", "Enviar"),
+                group != null ? Texts.Pick("No", "No") : Texts.Pick("Cancel", "Cancelar"),
+                Texts.Pick("[Esc] cancel", "[Esc] cancelar"));
+            if (pressed == 1)
             {
                 Send(player);
                 return;
             }
 
-            if (GUI.Button(new Rect(panel.x + (panel.width * 0.5f) + (8f * k), buttons, buttonWidth, 46f * k), group != null ? Texts.Pick("No", "No") : Texts.Pick("Cancel", "Cancelar"), buttonStyle))
+            if (pressed == 2)
             {
                 if (group != null)
                 {
@@ -461,53 +516,75 @@ namespace SummerSync.Unity.Reports
             }
         }
 
-        private void DrawWorking(Rect panel, float x, float inner, float y, float k)
+        private void DrawWorking(Rect body)
         {
             int dots = 1 + ((int)((now - stageSince) * 2.0) % 3);
-            string seconds = ((int)(now - stageSince)).ToString(CultureInfo.InvariantCulture);
-            string line = stage == Stage.Packing
-                ? Texts.Pick("Putting the report together", "Armando el reporte") + new string('.', dots)
-                : Texts.Pick("Sending", "Enviando") + new string('.', dots) + "  " + seconds + " s";
-            GUI.Label(new Rect(x, y + (30f * k), inner, 40f * k), line, workingStyle);
-            Paragraph(x, y + (90f * k), inner, Texts.Pick(
+            int seconds = (int)(now - stageSince);
+            int key = ((stage == Stage.Packing ? 0 : 1) * 1000000) + (seconds * 4) + dots;
+            if (workingShown != key)
+            {
+                workingShown = key;
+                workingText.Set(stage == Stage.Packing
+                    ? Texts.Pick("Putting the report together", "Armando el reporte") + new string('.', dots)
+                    : Texts.Pick("Sending", "Enviando") + new string('.', dots) + "  " + seconds.ToString(CultureInfo.InvariantCulture) + " s");
+            }
+
+            float heading = Ui.Ui.RowOf(UiRole.Heading);
+            float y = body.y + Ui.Ui.U(40f);
+            Ui.Ui.Label(new Rect(body.x, y, body.width, heading), workingText, UiFace.Caps, UiRole.Heading, UiColors.Yellow, TextAnchor.MiddleCenter, true);
+            y += heading + Ui.Ui.U(24f);
+            UiText how = Ui.Ui.Of(Texts.Pick(
                 "It goes through Steam. A big report can take a minute on a slow connection; you can keep this window open meanwhile.",
-                "Va por Steam. Un reporte grande puede tardar un minuto con una conexión lenta; dejá esta ventana abierta mientras tanto."), smallStyle);
+                "Va por Steam. Un reporte grande puede tardar un minuto con una conexión lenta; dejá esta ventana abierta mientras tanto."));
+            Ui.Ui.Paragraph(new Rect(body.x, y, body.width, body.yMax - y), how, UiFace.Body, Ui.Ui.Px(UiRole.Small), UiColors.Muted, TextAnchor.UpperCenter);
         }
 
-        private void DrawSent(Rect panel, float x, float inner, float y, float k)
+        private void DrawSent(Rect body)
         {
-            GUI.Label(new Rect(x, y, inner, 24f * k), Texts.Pick("Sent. Its code:", "Enviado. Su código:"), textStyle);
-            y += 28f * k;
-            GUI.Label(new Rect(x, y, inner, 64f * k), code, codeStyle);
-            y += 70f * k;
-            Paragraph(x, y, inner, Texts.Pick(
+            float line = Ui.Ui.RowOf(UiRole.Body);
+            float big = Ui.Ui.RowOf(UiRole.Big);
+            float y = body.y;
+            Ui.Ui.Body(new Rect(body.x, y, body.width, line), Ui.Ui.Of(Texts.Pick("Sent. Its code:", "Enviado. Su código:")), UiColors.Good, TextAnchor.MiddleCenter);
+            y += line + Ui.Ui.U(6f);
+            codeText.Set(code ?? string.Empty);
+            Ui.Ui.Label(new Rect(body.x, y, body.width, big), codeText, UiFace.Caps, UiRole.Big, UiColors.Yellow, TextAnchor.MiddleCenter, true);
+            y += big + Ui.Ui.U(10f);
+            UiText thanks = Ui.Ui.Of(Texts.Pick(
                 "Thank you. Say this code if you write about it on the Discord: it is how the report is found.",
-                "Gracias. Decí este código si escribís sobre esto en el Discord: así se encuentra el reporte."), smallStyle);
-            float buttonWidth = 200f * k;
-            float buttons = panel.yMax - (62f * k);
-            if (GUI.Button(new Rect(panel.x + (panel.width * 0.5f) - buttonWidth - (8f * k), buttons, buttonWidth, 46f * k), copied ? Texts.Pick("Copied", "Copiado") : Texts.Pick("Copy the code", "Copiar el código"), sendStyle))
+                "Gracias. Decí este código si escribís sobre esto en el Discord: así se encuentra el reporte."));
+            Ui.Ui.Paragraph(new Rect(body.x, y, body.width, body.yMax - y), thanks, UiFace.Body, Ui.Ui.Px(UiRole.Small), UiColors.Muted, TextAnchor.UpperCenter);
+            int pressed = Footer(
+                body,
+                copied ? Texts.Pick("Copied", "Copiado") : Texts.Pick("Copy the code", "Copiar el código"),
+                Texts.Pick("Close", "Cerrar"),
+                Texts.Pick("[Esc] close", "[Esc] cerrar"));
+            if (pressed == 1)
             {
                 var editor = new TextEditor { content = new GUIContent(code) };
                 editor.SelectAll();
                 editor.Copy();
                 copied = true;
             }
-
-            if (GUI.Button(new Rect(panel.x + (panel.width * 0.5f) + (8f * k), buttons, buttonWidth, 46f * k), Texts.Pick("Close", "Cerrar"), buttonStyle))
+            else if (pressed == 2)
             {
                 Close();
             }
         }
 
-        private void DrawFailed(Rect panel, float x, float inner, float y, float k)
+        private void DrawFailed(Rect body)
         {
-            GUI.Label(new Rect(x, y, inner, 24f * k), Texts.Pick("It was not sent.", "No se mandó."), textStyle);
-            y += 30f * k;
-            Paragraph(x, y, inner, problem, textStyle);
-            float buttonWidth = 200f * k;
-            float buttons = panel.yMax - (62f * k);
-            string again = canGoAlone ? Texts.Pick("Send as my own", "Mandarlo como propio") : Texts.Pick("Try again", "Probar de nuevo");
-            if (GUI.Button(new Rect(panel.x + (panel.width * 0.5f) - buttonWidth - (8f * k), buttons, buttonWidth, 46f * k), again, sendStyle))
+            float line = Ui.Ui.RowOf(UiRole.Body);
+            float y = body.y;
+            Ui.Ui.Body(new Rect(body.x, y, body.width, line), Ui.Ui.Of(Texts.Pick("It was not sent.", "No se mandó.")), UiColors.Bad);
+            y += line + Ui.Ui.U(6f);
+            problemText.Set(problem ?? string.Empty);
+            Ui.Ui.Paragraph(new Rect(body.x, y, body.width, body.yMax - y), problemText, UiFace.Body, Ui.Ui.Px(UiRole.Body), UiColors.White);
+            int pressed = Footer(
+                body,
+                canGoAlone ? Texts.Pick("Send as my own", "Mandarlo como propio") : Texts.Pick("Try again", "Probar de nuevo"),
+                Texts.Pick("Close", "Cerrar"),
+                Texts.Pick("[Esc] close", "[Esc] cerrar"));
+            if (pressed == 1)
             {
                 if (canGoAlone)
                 {
@@ -518,10 +595,8 @@ namespace SummerSync.Unity.Reports
 
                 stage = Stage.Compose;
                 stageSince = now;
-                return;
             }
-
-            if (GUI.Button(new Rect(panel.x + (panel.width * 0.5f) + (8f * k), buttons, buttonWidth, 46f * k), Texts.Pick("Close", "Cerrar"), buttonStyle))
+            else if (pressed == 2)
             {
                 Close();
             }
@@ -536,37 +611,41 @@ namespace SummerSync.Unity.Reports
                 return;
             }
 
-            float k = styledFor;
-            float width = Mathf.Min(620f * k, Screen.width - 40f);
-            string line = Texts.Pick(
-                notice.Name + " sent a bug report (" + notice.Code + "). Send your log too?",
-                notice.Name + " mandó un reporte de bug (" + notice.Code + "). ¿Mandar tu log también?");
-            string how = cursorFree ? string.Empty : Texts.Pick(
-                "Press " + Key() + " to answer (or Esc, then REPORT A BUG).",
-                "Apretá " + Key() + " para responder (o Esc y REPORT A BUG).");
-            content.text = line;
-            float textHeight = textStyle.CalcHeight(content, width - (24f * k));
-            float height = textHeight + (cursorFree ? 58f * k : 42f * k);
-            var box = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round(Screen.height * 0.08f), width, height);
-            Color before = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, 0.96f);
-            GUI.DrawTexture(box, noticeTexture);
-            GUI.color = before;
-            GUI.Label(new Rect(box.x + (12f * k), box.y + (8f * k), box.width - (24f * k), textHeight), content, textStyle);
-            float y = box.y + (10f * k) + textHeight;
+            if (!ReferenceEquals(noticeShown, notice.Code))
+            {
+                noticeShown = notice.Code;
+                noticeText.Set(Texts.Pick(
+                    notice.Name + " sent a bug report (" + notice.Code + "). Send your log too?",
+                    notice.Name + " mandó un reporte de bug (" + notice.Code + "). ¿Mandar tu log también?"));
+                howText.Set(Texts.Pick(
+                    "Press [" + Key() + "] to answer (or Esc, then REPORT A BUG).",
+                    "Apretá [" + Key() + "] para responder (o Esc y REPORT A BUG)."));
+            }
+
+            float pad = Ui.Ui.U(12f);
+            float width = Mathf.Min(Ui.Ui.U(640f), Screen.width - Ui.Ui.U(40f));
+            float inner = width - (2f * pad);
+            int px = Ui.Ui.Px(UiRole.Body);
+            float words = Ui.Ui.ParagraphHeight(noticeText, UiFace.Body, px, inner);
+            float under = cursorFree ? Ui.Ui.RowOf(UiRole.Button) : Ui.Ui.RowOf(UiRole.Small);
+            var plate = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round(Screen.height * 0.08f), width, pad + words + Ui.Ui.U(8f) + under + pad);
+            Ui.Ui.Plate(plate);
+            Ui.Ui.Paragraph(new Rect(plate.x + pad, plate.y + pad, inner, words), noticeText, UiFace.Body, px, UiColors.White, TextAnchor.UpperCenter);
+            float y = plate.y + pad + words + Ui.Ui.U(8f);
             if (!cursorFree)
             {
-                GUI.Label(new Rect(box.x + (12f * k), y, box.width - (24f * k), 26f * k), how, smallStyle);
+                Ui.Ui.KeyLine(new Rect(plate.x + pad, y, inner, under), howText, Ui.Ui.Px(UiRole.Small), UiColors.Muted, TextAnchor.MiddleCenter, false, UiFace.Body);
                 return;
             }
 
-            float buttonWidth = 170f * k;
-            if (GUI.Button(new Rect(box.x + (box.width * 0.5f) - buttonWidth - (6f * k), y + (4f * k), buttonWidth, 36f * k), Texts.Pick("Send mine...", "Mandar el mío..."), sendStyle))
+            float gap = Ui.Ui.U(8f);
+            float buttonWidth = Ui.Ui.U(190f);
+            if (Ui.Ui.Button(new Rect(plate.center.x - gap * 0.5f - buttonWidth, y, buttonWidth, under), Texts.Pick("Send mine...", "Mandar el mío..."), true, UiButton.Main))
             {
                 Open(null, latestPlayer);
             }
 
-            if (GUI.Button(new Rect(box.x + (box.width * 0.5f) + (6f * k), y + (4f * k), buttonWidth, 36f * k), Texts.Pick("No", "No"), buttonStyle))
+            if (Ui.Ui.Button(new Rect(plate.center.x + gap * 0.5f, y, buttonWidth, under), Texts.Pick("No", "No")))
             {
                 noticeAnswered = true;
                 log.Info(LogCategory.General, "Report: this player did not send their log with " + notice.Code + ".");
@@ -1042,66 +1121,6 @@ namespace SummerSync.Unity.Reports
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
             }
-        }
-
-        private float Paragraph(float x, float y, float width, string text, GUIStyle style)
-        {
-            content.text = text ?? string.Empty;
-            float height = style.CalcHeight(content, width);
-            GUI.Label(new Rect(x, y, width, height), content, style);
-            return y + height + (6f * styledFor);
-        }
-
-
-        private void Styles()
-        {
-            float k = Mathf.Clamp(Screen.height / 1080f, 0.75f, 2f);
-            if (panelStyle != null && Mathf.Approximately(k, styledFor))
-            {
-                return;
-            }
-
-            styledFor = k;
-            if (panelTexture == null)
-            {
-                panelTexture = Solid(new Color(0.07f, 0.08f, 0.1f, 0.95f));
-                sendTexture = Solid(new Color(0.18f, 0.55f, 0.32f, 1f));
-                noticeTexture = Solid(new Color(0.09f, 0.1f, 0.13f, 0.92f));
-            }
-
-            panelStyle = new GUIStyle(GUI.skin.box);
-            panelStyle.normal.background = panelTexture;
-            titleStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(26 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            titleStyle.normal.textColor = new Color(0.95f, 0.85f, 0.55f);
-            textStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(16 * k), wordWrap = true, richText = false };
-            textStyle.normal.textColor = new Color(0.92f, 0.93f, 0.95f);
-            smallStyle = new GUIStyle(textStyle) { fontSize = Mathf.RoundToInt(13 * k) };
-            smallStyle.normal.textColor = new Color(0.72f, 0.74f, 0.78f);
-            rightStyle = new GUIStyle(smallStyle) { alignment = TextAnchor.MiddleRight, wordWrap = false };
-            codeStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(46 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            codeStyle.normal.textColor = new Color(0.95f, 0.85f, 0.55f);
-            workingStyle = new GUIStyle(codeStyle) { fontSize = Mathf.RoundToInt(24 * k) };
-            buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(17 * k), fontStyle = FontStyle.Bold };
-            sendStyle = new GUIStyle(buttonStyle);
-            sendStyle.normal.background = sendTexture;
-            sendStyle.hover.background = sendTexture;
-            sendStyle.normal.textColor = Color.white;
-            sendStyle.hover.textColor = Color.white;
-            fieldStyle = new GUIStyle(GUI.skin.textField) { fontSize = Mathf.RoundToInt(16 * k), alignment = TextAnchor.MiddleLeft, richText = false };
-            areaStyle = new GUIStyle(GUI.skin.textArea) { fontSize = Mathf.RoundToInt(16 * k), wordWrap = true, richText = false };
-            toggleStyle = new GUIStyle(GUI.skin.toggle) { fontSize = Mathf.RoundToInt(15 * k) };
-            toggleStyle.normal.textColor = textStyle.normal.textColor;
-            toggleStyle.onNormal.textColor = new Color(0.95f, 0.85f, 0.55f);
-            toggleStyle.hover.textColor = Color.white;
-            toggleStyle.onHover.textColor = new Color(0.95f, 0.85f, 0.55f);
-        }
-
-        private static Texture2D Solid(Color color)
-        {
-            var texture = new Texture2D(1, 1);
-            texture.SetPixel(0, 0, color);
-            texture.Apply();
-            return texture;
         }
     }
 }

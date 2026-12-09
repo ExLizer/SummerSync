@@ -9,6 +9,8 @@ using SummerSync.Core.Hashing;
 using SummerSync.Core.Logging;
 using SummerSync.Core.Net;
 using SummerSync.Core.World;
+using SummerSync.Core.Ui;
+using SummerSync.Unity.Ui;
 using UnityEngine;
 
 namespace SummerSync.Unity.World
@@ -99,10 +101,7 @@ namespace SummerSync.Unity.World
         private static string noticeSpanish;
         private static double noticeUntil;
         private static double clock;
-        private static GUIStyle style;
-        private static string measured;
-        private static GUIContent content;
-        private static float height;
+        private static readonly UiText shownText = new UiText();
 
         /// <summary>Whether the main menu is the scene that is loaded.</summary>
         public static bool InMenu
@@ -340,21 +339,15 @@ namespace SummerSync.Unity.World
                 return;
             }
 
-            if (style == null)
-            {
-                style = new GUIStyle(GUI.skin.box) { fontSize = 16, wordWrap = true, alignment = TextAnchor.MiddleCenter };
-                style.normal.textColor = Color.white;
-            }
-
-            float width = Mathf.Min(720f, Screen.width - 40f);
-            if (!ReferenceEquals(text, measured))
-            {
-                measured = text;
-                content = new GUIContent(text);
-                height = style.CalcHeight(content, width) + 16f;
-            }
-
-            GUI.Box(new Rect((Screen.width - width) / 2f, Screen.height * 0.12f, width, height), content, style);
+            // On the game's plate, in the subtitles' letters: drawn with the UI kit begun.
+            shownText.Set(text);
+            float width = Mathf.Min(Ui.Ui.U(720f), Screen.width - Ui.Ui.U(40f));
+            float pad = Ui.Ui.U(14f);
+            int px = Ui.Ui.Px(UiRole.Body);
+            float words = Mathf.Max(Ui.Ui.RowOf(UiRole.Body), Ui.Ui.ParagraphHeight(shownText, UiFace.Body, px, width - (2f * pad)));
+            var plate = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round(Screen.height * 0.12f), width, words + (2f * pad));
+            Ui.Ui.Plate(plate);
+            Ui.Ui.Paragraph(new Rect(plate.x + pad, plate.y + pad, width - (2f * pad), words), shownText, UiFace.Body, px, UiColors.White, TextAnchor.MiddleCenter);
         }
 
         /// <summary>One line for the overlay.</summary>

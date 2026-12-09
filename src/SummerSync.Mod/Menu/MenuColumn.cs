@@ -9,9 +9,10 @@ namespace SummerSync.Unity.Menu
 {
     /// <summary>
     /// The main menu's column with buttons of the mod's, made from the game's own. Without a lobby it
-    /// reads CONTINUE, NEW GAME, LOAD SAVE, HOST, REPORT A BUG, CREDITS, QUIT; while this game hosts a lobby, ENTER GAME (the
-    /// game's own CONTINUE, in green), INVITE, LOBBY SETTINGS, CLOSE LOBBY, REPORT A BUG, CREDITS, QUIT; while it is a guest in
-    /// one, ENTER GAME (once the host's world is here), LEAVE LOBBY, REPORT A BUG, CREDITS, QUIT.
+    /// reads CONTINUE, NEW GAME, LOAD SAVE, REPORT A BUG, HOST, CHARACTER, CREDITS, QUIT; while this game hosts a lobby, ENTER
+    /// GAME (the game's own CONTINUE, in green), INVITE, LOBBY SETTINGS, CHARACTER, CLOSE LOBBY, REPORT A BUG, CREDITS, QUIT;
+    /// while it is a guest in one, ENTER GAME (once the host's world is here), CHARACTER, LEAVE LOBBY, REPORT A BUG, CREDITS,
+    /// QUIT. CHARACTER opens the window to choose who the others see this player as.
     ///
     /// What is assumed about the game (docs/GAME_NOTES.md, "Los botones del menú"): the column is "Interface/Buttons", tilted,
     /// one button under the other at the same step; each button is a trigger box with its words as a text mesh ("GFX", and
@@ -38,6 +39,7 @@ namespace SummerSync.Unity.Menu
         public const int CloseLobby = 5;
         public const int LeaveLobby = 6;
         public const int Report = 7;
+        public const int Character = 8;
 
         private const string ButtonsPath = "Interface/Buttons";
         private const string InterfacePath = "Interface";
@@ -52,18 +54,21 @@ namespace SummerSync.Unity.Menu
         private const int ReportButton = 8;
         private const int Credits = 9;
         private const int Quit = 10;
+        private const int HostButton = 3;
+        private const int CharacterButton = 11;
 
         // Top to bottom. Without a lobby, REPORT A BUG goes over HOST: what is under HOST may be moved one step down by another
         // mod (MySummerMMO puts its SERVERS there and hangs HOST, CREDITS and QUIT one step lower), and a button of the mod's
-        // under HOST would then be drawn over it. In a lobby it goes over CREDITS.
-        private static readonly int[] PlainOrder = { Continue, NewGame, 2, ReportButton, 3, 4, 5, 6, 7, Credits, Quit };
-        private static readonly int[] LobbyOrder = { Continue, NewGame, 2, 3, 4, 5, 6, 7, ReportButton, Credits, Quit };
+        // under HOST would then be drawn over it. In a lobby it goes over CREDITS. CHARACTER goes under HOST, hung from what
+        // HOST hangs from (Follow), and in a lobby under LOBBY SETTINGS (a guest's, under ENTER GAME).
+        private static readonly int[] PlainOrder = { Continue, NewGame, 2, ReportButton, 3, CharacterButton, 4, 5, 6, 7, Credits, Quit };
+        private static readonly int[] LobbyOrder = { Continue, NewGame, 2, 3, 4, 5, CharacterButton, 6, 7, ReportButton, Credits, Quit };
 
         private static readonly Color EnterGreen = new Color(0.3f, 0.86f, 0.22f, 1f);
         private static int clicked;
 
         private readonly Logger log;
-        private readonly Transform[] column = new Transform[11];
+        private readonly Transform[] column = new Transform[12];
         private readonly Vector3[] corners = new Vector3[8];
         private GameObject buttons;
         private GameObject menuInterface;
@@ -157,6 +162,7 @@ namespace SummerSync.Unity.Menu
 
             Show(column[7], guest);
             Show(column[ReportButton], true);
+            Show(column[CharacterButton], true);
 
             Enter(lobby);
             Stack();
@@ -166,6 +172,8 @@ namespace SummerSync.Unity.Menu
                 {
                     Fit(column[i], templateWidth, templateSize, templateCenter);
                 }
+
+                Fit(column[CharacterButton], templateWidth, templateSize, templateCenter);
 
                 if (entering)
                 {
@@ -228,6 +236,22 @@ namespace SummerSync.Unity.Menu
                 made.SetActive(false);
                 column[2 + i] = made.transform;
             }
+
+            GameObject character = Make(template, "SummerSync Character", "CHARACTER", Character);
+            if (character == null)
+            {
+                for (int j = 2; j <= ReportButton; j++)
+                {
+                    UnityEngine.Object.Destroy(column[j].gameObject);
+                    column[j] = null;
+                }
+
+                Fail("the copy of '" + Template + "' for CHARACTER could not be made to do the mod's work");
+                return;
+            }
+
+            character.SetActive(false);
+            column[CharacterButton] = character.transform;
 
             continueWords = column[Continue].GetComponentsInChildren<TextMesh>(true);
             continueTexts = new string[continueWords.Length];
@@ -367,6 +391,7 @@ namespace SummerSync.Unity.Menu
         // guest, until the host's world is here), a guest has no "New game", and the lobby has its own.
         private void Stack()
         {
+            Follow(column[CharacterButton], column[HostButton]);
             int place = 0;
             int[] order = entering ? LobbyOrder : PlainOrder;
             for (int o = order.Length - 1; o >= 0; o--)
@@ -385,6 +410,24 @@ namespace SummerSync.Unity.Menu
 
                 place++;
             }
+        }
+
+        // A button that goes under another hangs from what that one hangs from: another mod that moves HOST and what is under
+        // it one step down (MySummerMMO, by an object of its own) moves this one with them.
+        private static void Follow(Transform button, Transform over)
+        {
+            if (button == null || over == null || button.parent == over.parent)
+            {
+                return;
+            }
+
+            Vector3 place = button.localPosition;
+            Quaternion turn = button.localRotation;
+            Vector3 scale = button.localScale;
+            button.parent = over.parent;
+            button.localPosition = place;
+            button.localRotation = turn;
+            button.localScale = scale;
         }
 
         // Where the words of the buttons that show are on the screen, for what is drawn next to the column.

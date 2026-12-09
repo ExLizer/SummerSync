@@ -5,6 +5,8 @@ using MSCLoader;
 using SummerSync.Core.Logging;
 using SummerSync.Core.Net;
 using SummerSync.Core.Players;
+using SummerSync.Core.Ui;
+using SummerSync.Unity.Ui;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -47,10 +49,6 @@ namespace SummerSync.Unity.Players
         private readonly Logger log;
         private readonly NetworkManager manager;
         private readonly List<ChatLine> arrived = new List<ChatLine>();
-        private readonly GUIContent content = new GUIContent(string.Empty);
-        private GUIStyle lineStyle;
-        private GUIStyle inputStyle;
-        private int styledFor;
         private string typed = string.Empty;
         private int openedFrame = -10;
         private int closedFrame = -10;
@@ -158,19 +156,23 @@ namespace SummerSync.Unity.Players
                 return;
             }
 
-            Styles();
+            // The kit's (drawn with it begun): each line in the subtitles' letters (small), shadowed, on a strip of the top left's
+            // black, fading out when the chat is closed; the line to write in is the kit's field after "Say:".
             float now = Time.realtimeSinceStartup;
-            float width = Mathf.Min(Screen.width * 0.42f, 700f);
-            float left = Mathf.Round(Screen.width * 0.012f) + 4f;
+            float width = Mathf.Min(Screen.width * 0.42f, Ui.Ui.U(700f));
+            float left = Mathf.Round(Screen.width * 0.012f) + Ui.Ui.U(4f);
             float bottom = Mathf.Round(Screen.height * 0.74f);
-            float inputHeight = lineStyle.lineHeight + 10f;
+            int px = Ui.Ui.Px(UiRole.Small);
+            float pad = Ui.Ui.U(6f);
+            float gap = Ui.Ui.U(2f);
+            float inputHeight = Ui.Ui.RowOf(UiRole.Body) + pad;
             if (IsOpen)
             {
                 HandleKeys();
             }
 
             // The lines, newest at the bottom, upwards from the line to type in.
-            float y = bottom - (IsOpen ? inputHeight + 4f : 0f);
+            float y = bottom - (IsOpen ? inputHeight + (2f * gap) : 0f);
             int shown = 0;
             int limit = IsOpen ? OpenLines : ShownLines;
             for (int i = history.Count - 1; i >= 0 && shown < limit; i--)
@@ -183,19 +185,13 @@ namespace SummerSync.Unity.Players
                     break;
                 }
 
-                content.text = entry.Text;
-                float height = lineStyle.CalcHeight(content, width - 12f);
-                y -= height + 2f;
-                var area = new Rect(left, y, width, height + 2f);
+                float height = Ui.Ui.ParagraphHeight(entry.Laid, UiFace.Body, px, width - (2f * pad));
+                y -= height + gap;
                 Color before = GUI.color;
-                GUI.color = new Color(Shade.r, Shade.g, Shade.b, Shade.a * alpha);
-                GUI.DrawTexture(area, Texture2D.whiteTexture);
-                lineStyle.normal.textColor = new Color(0f, 0f, 0f, alpha);
+                GUI.color = new Color(before.r, before.g, before.b, before.a * alpha);
+                Ui.Ui.Fill(new Rect(left, y, width, height + gap), Shade);
+                Ui.Ui.Paragraph(new Rect(left + pad, y + Mathf.Round(gap * 0.5f), width - (2f * pad), height), entry.Laid, UiFace.Body, px, entry.Color, TextAnchor.UpperLeft, true);
                 GUI.color = before;
-                var text = new Rect(left + 6f, y + 1f, width - 12f, height);
-                GUI.Label(new Rect(text.x + 1f, text.y + 1f, text.width, text.height), content, lineStyle);
-                lineStyle.normal.textColor = new Color(entry.Color.r, entry.Color.g, entry.Color.b, alpha);
-                GUI.Label(text, content, lineStyle);
                 shown++;
             }
 
@@ -205,16 +201,14 @@ namespace SummerSync.Unity.Players
             }
 
             var box = new Rect(left, bottom - inputHeight, width, inputHeight);
-            Color previous = GUI.color;
-            GUI.color = new Color(0f, 0f, 0f, 0.78f);
-            GUI.DrawTexture(box, Texture2D.whiteTexture);
-            GUI.color = previous;
-            content.text = Texts.Pick("Say:", "Decir:");
-            float labelWidth = lineStyle.CalcSize(content).x + 8f;
-            lineStyle.normal.textColor = PlayerColors[0];
-            GUI.Label(new Rect(box.x + 6f, box.y + 5f, labelWidth, box.height - 10f), content, lineStyle);
+            Ui.Ui.HudBox(box);
+            UiText say = Ui.Ui.Of(Texts.Pick("Say:", "Decir:"));
+            int bodyPx = Ui.Ui.Px(UiRole.Body);
+            float labelWidth = Ui.Ui.Measure(say, UiFace.Body, bodyPx).x + Ui.Ui.U(8f);
+            Ui.Ui.Label(new Rect(box.x + pad, box.y, labelWidth, box.height), say, UiFace.Body, bodyPx, PlayerColors[0], TextAnchor.MiddleLeft, true);
+            float inset = Mathf.Round(pad * 0.5f);
             GUI.SetNextControlName(ControlName);
-            typed = GUI.TextField(new Rect(box.x + 6f + labelWidth, box.y + 3f, box.width - labelWidth - 12f, box.height - 6f), typed ?? string.Empty, ChatReplication.MaxCharacters, inputStyle);
+            typed = Ui.Ui.Field(new Rect(box.x + pad + labelWidth, box.y + inset, box.width - labelWidth - (2f * pad), box.height - (2f * inset)), typed ?? string.Empty, ChatReplication.MaxCharacters);
             GUI.FocusControl(ControlName);
         }
 
@@ -337,7 +331,7 @@ namespace SummerSync.Unity.Players
                 history.RemoveAt(0);
             }
 
-            history.Add(new Entry { Text = text, Color = color, At = Time.realtimeSinceStartup });
+            history.Add(new Entry { Text = text, Laid = new UiText(text), Color = color, At = Time.realtimeSinceStartup });
         }
 
         private bool KeyDown()
@@ -376,26 +370,12 @@ namespace SummerSync.Unity.Players
             return (computer != null && computer.Value) || (menu != null && menu.Value);
         }
 
-        private void Styles()
-        {
-            int size = Mathf.Clamp(Mathf.RoundToInt(Screen.height / 68f), 12, 26);
-            if (lineStyle != null && styledFor == size)
-            {
-                return;
-            }
-
-            styledFor = size;
-            lineStyle = new GUIStyle(GUI.skin.label) { fontSize = size, wordWrap = true, richText = false, alignment = TextAnchor.UpperLeft };
-            lineStyle.padding = new RectOffset(0, 0, 0, 0);
-            inputStyle = new GUIStyle(GUI.skin.textField) { fontSize = size, richText = false, wordWrap = false, alignment = TextAnchor.MiddleLeft };
-            inputStyle.normal.textColor = Color.white;
-            inputStyle.focused.textColor = Color.white;
-            log.Debug(LogCategory.Player, "Chat: lines drawn at " + size + " px.");
-        }
-
         private sealed class Entry
         {
             public string Text;
+
+            // The kit's text of the line, laid out once.
+            public UiText Laid;
 
             public Color Color;
 

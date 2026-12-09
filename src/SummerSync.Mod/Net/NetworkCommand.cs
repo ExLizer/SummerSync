@@ -272,6 +272,12 @@ namespace SummerSync.Unity.Net
                 return;
             }
 
+            if (args.Length > 0 && string.Equals(args[0], "ui", System.StringComparison.OrdinalIgnoreCase))
+            {
+                ModConsole.Print(Prefix + Ui.UiCommand.Run(args));
+                return;
+            }
+
             if (args.Length > 0 && string.Equals(args[0], "lobby", System.StringComparison.OrdinalIgnoreCase))
             {
                 ModConsole.Print(Prefix + Players.MenuLobby.Tune(args.Length > 1 ? args[1] : null, args.Length > 2 ? args[2] : null, args.Length > 3 ? args[3] : null, args.Length > 4 ? args[4] : null));

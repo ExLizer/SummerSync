@@ -55,7 +55,7 @@ Playing
   while you are in the main menu, wait until the host's world has arrived and
   press ENTER GAME. You play in the host's world; your own save is never
   touched.
-- Your character: "Change character" in the main menu, or F7 in the game.
+- Your character: CHARACTER in the main menu, or F7 in the game.
 - Chat: press Y, type, and Enter to send it to everyone (Esc closes it). It
   works in the main menu too, once you are connected, and the game does not
   react to what you type. The key can be changed in the mod's keys.

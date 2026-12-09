@@ -154,6 +154,7 @@ namespace SummerSync.Unity
             started = true;
             ModRuntime.Attach(this);
             ApplySettings();
+            Ui.UiFonts.PrepareSystem();
             overlay.SetText(BuildOverlayText());
         }
 

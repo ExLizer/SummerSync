@@ -6,6 +6,8 @@ using System.Text;
 using SummerSync.Core;
 using SummerSync.Core.Logging;
 using SummerSync.Unity.Net;
+using SummerSync.Core.Ui;
+using SummerSync.Unity.Ui;
 using UnityEngine;
 
 namespace SummerSync.Unity
@@ -38,10 +40,11 @@ namespace SummerSync.Unity
         private static string expectedHash;
         private static string problem;
         private static bool confirming;
-        private static GUIStyle text;
-        private static GUIStyle small;
-        private static GUIStyle press;
-        private static float styledFor;
+        private static readonly UiText versionText = new UiText();
+        private static readonly UiText progressText = new UiText();
+        private static readonly UiText problemText = new UiText();
+        private static string versionFor;
+        private static int progressShown = -1;
 
         private enum Stage
         {
@@ -114,60 +117,63 @@ namespace SummerSync.Unity
                 return;
             }
 
-            // Sized for 1080 lines, and grown with the screen.
-            float k = Mathf.Max(1f, Screen.height / 1080f);
-            if (text == null || styledFor != k)
+            // A window of the game's look at the top right, under MSCLoader's corner: the menu's column fills the bottom right
+            // down to the edge (with another mod's button in it, past where the old offer was). Drawn with the UI kit begun.
+            float width = Mathf.Min(Screen.width - Ui.Ui.U(32f), Ui.Ui.U(Width + 40f));
+            float pad = Ui.Ui.U(12f);
+            float line = Ui.Ui.RowOf(UiRole.Body);
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            int smallPx = Ui.Ui.Px(UiRole.Small);
+            float inner = width - (2f * pad);
+            float height = pad + Ui.Ui.RowOf(UiRole.Title) + pad + line + (2f * Ui.Ui.RowOf(UiRole.Small)) + pad + control + pad;
+            var window = new Rect(Screen.width - width - Ui.Ui.U(16f), Ui.Ui.U(150f), width, height);
+            if (!ReferenceEquals(versionFor, latest))
             {
-                styledFor = k;
-                text = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(15 * k), wordWrap = true };
-                text.normal.textColor = Color.white;
-                small = new GUIStyle(text) { fontSize = Mathf.RoundToInt(13 * k) };
-                small.normal.textColor = new Color(0.85f, 0.85f, 0.85f);
-                press = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(14 * k) };
+                versionFor = latest;
+                versionText.Set("SummerSync " + (latest ?? string.Empty));
             }
 
-            var area = new Rect(Screen.width - ((Width + 16f) * k), Screen.height - (116f * k), Width * k, 100f * k);
-            GUI.Box(area, GUIContent.none);
-            var line1 = new Rect(area.x + (10f * k), area.y + (6f * k), area.width - (20f * k), 24f * k);
-            var line2 = new Rect(area.x + (10f * k), area.y + (30f * k), area.width - (20f * k), 24f * k);
-            var button = new Rect(area.x + (10f * k), area.y + (58f * k), area.width - (20f * k), 32f * k);
-            float half = (area.width - (30f * k)) / 2f;
-            var left = new Rect(area.x + (10f * k), area.y + (58f * k), half, 32f * k);
-            var right = new Rect(area.x + (20f * k) + half, area.y + (58f * k), half, 32f * k);
+            Rect body = Ui.Ui.Window(window, Ui.Ui.Of(Texts.Pick("New version", "Versión nueva")));
+            var first = new Rect(body.x, body.y, inner, line);
+            var second = new Rect(body.x, first.yMax, inner, body.yMax - control - pad - first.yMax);
+            var button = new Rect(body.x, body.yMax - control, inner, control);
+            float half = Mathf.Floor((inner - Ui.Ui.U(8f)) * 0.5f);
+            var left = new Rect(body.x, button.y, half, control);
+            var right = new Rect(body.xMax - half, button.y, half, control);
             switch (stage)
             {
                 case Stage.Offered:
-                    GUI.Label(line1, Texts.Pick("SummerSync: a new version is out (", "SummerSync: hay una versión nueva (") + latest + ").", text);
+                    Ui.Ui.Body(first, versionText, UiColors.Yellow);
                     if (!Edition.Developer)
                     {
-                        GUI.Label(line2, Texts.Pick("Get it at " + Edition.Site + ".", "Bajala de " + Edition.Site + "."), small);
-                        if (GUI.Button(left, Texts.Pick("Open the page", "Abrir la página"), press))
+                        Ui.Ui.Paragraph(second, Ui.Ui.Of(Texts.Pick("Get it at " + Edition.Site + ".", "Bajala de " + Edition.Site + ".")), UiFace.Body, smallPx, UiColors.Muted, TextAnchor.MiddleLeft);
+                        if (Ui.Ui.Button(left, Texts.Pick("Open the page", "Abrir la página"), true, UiButton.Main))
                         {
                             Application.OpenURL(Edition.DownloadPage);
                         }
 
-                        if (GUI.Button(right, Texts.Pick("Not now", "Ahora no"), press))
+                        if (Ui.Ui.Button(right, Texts.Pick("Not now", "Ahora no")))
                         {
                             stage = Stage.Off;
                         }
                     }
                     else if (!confirming)
                     {
-                        GUI.Label(line2, Texts.Pick("You have ", "Tenés ") + UpdateCheck.TagOf(BuildInfo.InformationalVersion) + ".", small);
-                        if (GUI.Button(button, Texts.Pick("Update", "Actualizar"), press))
+                        Ui.Ui.Paragraph(second, Ui.Ui.Of(Texts.Pick("You have ", "Tenés ") + UpdateCheck.TagOf(BuildInfo.InformationalVersion) + "."), UiFace.Body, smallPx, UiColors.Muted, TextAnchor.MiddleLeft);
+                        if (Ui.Ui.Button(button, Texts.Pick("Update", "Actualizar"), true, UiButton.Main))
                         {
                             confirming = true;
                         }
                     }
                     else
                     {
-                        GUI.Label(line2, Texts.Pick("It is downloaded and installed; used the next time you open the game.", "Se baja e instala; se usa la próxima vez que abras el juego."), small);
-                        if (GUI.Button(left, Texts.Pick("Yes, update", "Sí, actualizar"), press))
+                        Ui.Ui.Paragraph(second, Ui.Ui.Of(Texts.Pick("It is downloaded and installed; used the next time you open the game.", "Se baja e instala; se usa la próxima vez que abras el juego.")), UiFace.Body, smallPx, UiColors.Muted, TextAnchor.MiddleLeft);
+                        if (Ui.Ui.Button(left, Texts.Pick("Yes, update", "Sí, actualizar"), true, UiButton.Main))
                         {
                             Download();
                         }
 
-                        if (GUI.Button(right, Texts.Pick("Not now", "Ahora no"), press))
+                        if (Ui.Ui.Button(right, Texts.Pick("Not now", "Ahora no")))
                         {
                             confirming = false;
                         }
@@ -175,22 +181,30 @@ namespace SummerSync.Unity
 
                     break;
                 case Stage.Downloading:
-                    GUI.Label(line1, Texts.Pick("SummerSync: downloading ", "SummerSync: bajando ") + latest + "...", text);
-                    GUI.Label(line2, asking != null ? Mathf.RoundToInt(asking.Progress * 100f) + " %" : string.Empty, small);
+                    Ui.Ui.Body(first, versionText, UiColors.Yellow);
+                    int percent = asking != null ? Mathf.RoundToInt(asking.Progress * 100f) : -1;
+                    if (percent != progressShown)
+                    {
+                        progressShown = percent;
+                        progressText.Set(percent >= 0 ? percent + " %" : string.Empty);
+                    }
+
+                    Ui.Ui.Label(second, progressText, UiFace.Caps, UiRole.Heading, UiColors.White, TextAnchor.MiddleLeft, true);
                     break;
                 case Stage.Installed:
-                    GUI.Label(line1, "SummerSync " + latest + Texts.Pick(" installed.", " instalado."), text);
-                    GUI.Label(line2, Texts.Pick("Close the game and open it again to use it.", "Cerrá el juego y volvé a abrirlo para usarlo."), small);
-                    if (GUI.Button(button, Texts.Pick("Close the game", "Cerrar el juego"), press))
+                    Ui.Ui.Body(first, versionText, UiColors.Good);
+                    Ui.Ui.Paragraph(second, Ui.Ui.Of(Texts.Pick("Installed. Close the game and open it again to use it.", "Instalada. Cerrá el juego y volvé a abrirlo para usarla.")), UiFace.Body, smallPx, UiColors.Muted, TextAnchor.MiddleLeft);
+                    if (Ui.Ui.Button(button, Texts.Pick("Close the game", "Cerrar el juego"), true, UiButton.Main))
                     {
                         Application.Quit();
                     }
 
                     break;
                 case Stage.Failed:
-                    GUI.Label(line1, Texts.Pick("SummerSync: the update failed.", "SummerSync: no se pudo actualizar."), text);
-                    GUI.Label(line2, problem + Texts.Pick(" Try actualizar.cmd.", " Probá con actualizar.cmd."), small);
-                    if (GUI.Button(button, Texts.Pick("Close this notice", "Cerrar este aviso"), press))
+                    Ui.Ui.Body(first, Ui.Ui.Of(Texts.Pick("The update failed.", "No se pudo actualizar.")), UiColors.Bad);
+                    problemText.Set(problem + Texts.Pick(" Try actualizar.cmd.", " Probá con actualizar.cmd."));
+                    Ui.Ui.Paragraph(second, problemText, UiFace.Body, smallPx, UiColors.Warning, TextAnchor.MiddleLeft);
+                    if (Ui.Ui.Button(button, Texts.Pick("Close this notice", "Cerrar este aviso")))
                     {
                         stage = Stage.Off;
                     }

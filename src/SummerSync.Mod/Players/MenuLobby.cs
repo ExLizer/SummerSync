@@ -3,6 +3,8 @@ using System.Globalization;
 using SummerSync.Core.Logging;
 using SummerSync.Core.Net;
 using SummerSync.Core.Players;
+using SummerSync.Core.Ui;
+using SummerSync.Unity.Ui;
 using UnityEngine;
 
 namespace SummerSync.Unity.Players
@@ -34,6 +36,9 @@ namespace SummerSync.Unity.Players
         // A layer nothing of the main menu uses: only the figures' camera draws it, and only their light lights it.
         private const int FigureLayer = 31;
 
+        // How big the names over the figures are, against the tags over heads in the world.
+        private const float TagSize = 1.25f;
+
         private readonly Logger log;
         private readonly NetworkManager manager;
         private readonly LookSync looks;
@@ -48,8 +53,6 @@ namespace SummerSync.Unity.Players
         private Camera view;
         private double nextList;
         private double nextPlace;
-        private GUIStyle nameStyle;
-        private GUIStyle shadowStyle;
 
         public MenuLobby(Logger log, NetworkManager manager, LookSync looks)
         {
@@ -174,16 +177,8 @@ namespace SummerSync.Unity.Players
                 return;
             }
 
-            // Sized for 1080 lines, and grown with the screen.
-            float k = Mathf.Max(1f, Screen.height / 1080f);
-            if (nameStyle == null || nameStyle.fontSize != Mathf.RoundToInt(20 * k))
-            {
-                nameStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt(20 * k), fontStyle = FontStyle.Bold };
-                nameStyle.normal.textColor = Color.white;
-                shadowStyle = new GUIStyle(nameStyle);
-                shadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.8f);
-            }
-
+            // Each name as the tags over heads in the game: white and shadowed, the host's with its chip over it.
+            UiText host = Ui.Ui.Of(Texts.Pick("Host", "Anfitrión"));
             for (int i = 0; i < shown.Count; i++)
             {
                 Vector3 top = shown[i].Figure != null ? shown[i].Figure.Top : shown[i].Root.position + (Vector3.up * PersonHeight * shown[i].Root.localScale.y);
@@ -193,11 +188,30 @@ namespace SummerSync.Unity.Players
                     continue;
                 }
 
-                var rect = new Rect(screen.x - (200f * k), Screen.height - screen.y - (32f * k), 400f * k, 30f * k);
-                string label = Texts.Pick(shown[i].Label, shown[i].LabelSpanish);
-                GUI.Label(new Rect(rect.x + 2f, rect.y + 2f, rect.width, rect.height), label, shadowStyle);
-                GUI.Label(rect, label, nameStyle);
+                var point = new Vector2(screen.x, Screen.height - screen.y - Ui.Ui.U(6f));
+                Ui.Ui.Tag(KeptClear(point, shown[i].NameText), shown[i].NameText, shown[i].IsHost ? host : null, UiColors.Maroon, TagSize);
             }
+        }
+
+        // A name that would fall under the lobby's box (drawn after the names, over the right of the row) goes to its left.
+        private static Vector2 KeptClear(Vector2 point, UiText name)
+        {
+            if (!Menu.WorldWindow.LobbyShown)
+            {
+                return point;
+            }
+
+            Rect box = Menu.WorldWindow.LobbyArea;
+            int px = Mathf.Max(10, Mathf.RoundToInt(Ui.Ui.Px(UiRole.Tag) * TagSize));
+            Vector2 extent = Ui.Ui.Measure(name, UiFace.Body, px);
+            float gap = Ui.Ui.U(8f);
+            bool down = point.y > box.y && point.y - (extent.y * 2.2f) < box.yMax;
+            if (down && point.x + (extent.x * 0.5f) > box.x - gap)
+            {
+                point.x = Mathf.Round(box.x - gap - (extent.x * 0.5f));
+            }
+
+            return point;
         }
 
         /// <summary>Everything made goes.</summary>
@@ -376,7 +390,7 @@ namespace SummerSync.Unity.Players
                 slot.transform.rotation = Quaternion.LookRotation(toCamera.sqrMagnitude > 0.01f ? toCamera.normalized : Vector3.back, Vector3.up);
                 slot.transform.localScale = Vector3.one * size;
                 lampAt += feet + (toCamera.normalized * 2f * size) + (Vector3.up * 1.8f * size);
-                var entry = new Shown { Player = player.Id, Look = look, Name = player.Name, Root = slot.transform, Label = Label(player, false), LabelSpanish = Label(player, true) };
+                var entry = new Shown { Player = player.Id, Look = look, Name = player.Name, Root = slot.transform, NameText = new UiText(player.Name), IsHost = player.IsHost };
                 CachedLook kept = cache == null ? null : cache.Find(look);
                 if (kept != null)
                 {
@@ -414,11 +428,6 @@ namespace SummerSync.Unity.Players
             return player.IsLocal ? (looks.Previewing ?? looks.Mine) : looks.LookOf(player.Id);
         }
 
-        private static string Label(PlayerInfo player, bool spanish)
-        {
-            return player.Name + (player.IsHost ? (spanish ? " (anfitrión)" : " (host)") : string.Empty);
-        }
-
         private string Describe()
         {
             var parts = new List<string>();
@@ -437,8 +446,8 @@ namespace SummerSync.Unity.Players
             public byte Player;
             public int Look;
             public string Name;
-            public string Label;
-            public string LabelSpanish;
+            public UiText NameText;
+            public bool IsHost;
             public Transform Root;
             public MenuFigure Figure;
 

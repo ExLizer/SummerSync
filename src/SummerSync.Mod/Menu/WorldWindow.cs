@@ -6,8 +6,10 @@ using System.Text;
 using MSCLoader;
 using SummerSync.Core.Logging;
 using SummerSync.Core.Net;
+using SummerSync.Core.Ui;
 using SummerSync.Core.World;
 using SummerSync.Unity.Net;
+using SummerSync.Unity.Ui;
 using SummerSync.Unity.World;
 using UnityEngine;
 
@@ -54,46 +56,42 @@ namespace SummerSync.Unity.Menu
         private string messageEnglish;
         private string messageSpanish;
         private bool messageBad;
-        private Vector2 scroll;
         private double now;
         private bool continuing;
         private double continueUntil;
         private bool inviteWanted;
         private double inviteUntil;
         private bool inMenu;
-        private float stylesFor;
-        private Texture2D panelTexture;
-        private Texture2D cardTexture;
-        private Texture2D cardHotTexture;
-        private Texture2D chosenTexture;
-        private Texture2D greenTexture;
-        private Texture2D redTexture;
-        private Texture2D shadeTexture;
-        private GUIStyle panelStyle;
-        private GUIStyle titleStyle;
-        private GUIStyle titleShadowStyle;
-        private GUIStyle nameStyle;
-        private GUIStyle lineStyle;
-        private GUIStyle smallStyle;
-        private GUIStyle modsStyle;
-        private string modsShown;
-        private GUIContent modsContent;
-        private float modsHeight;
-        private GUIStyle tagStyle;
-        private GUIStyle buttonStyle;
-        private GUIStyle chooseStyle;
-        private GUIStyle dangerStyle;
-        private GUIStyle smallButtonStyle;
-        private GUIStyle messageStyle;
-        private GUIStyle plusStyle;
-        private GUIStyle roundedStyle;
-        private GUIStyle lobbyTitleStyle;
-        private GUIStyle lobbyCountStyle;
-        private GUIStyle messageLeftStyle;
-        private Texture2D roundedTexture;
-        private string statusShown;
-        private GUIContent statusContent;
-        private float statusHeight;
+        private bool spanishShown;
+        private int firstRow;
+        private int firstCopy;
+
+        // What the window shows, made once while it shows it (not each frame).
+        private readonly Dictionary<object, string> factsShown = new Dictionary<object, string>();
+        private readonly Dictionary<object, string> savedShown = new Dictionary<object, string>();
+        private readonly Dictionary<SavedWorld, string> copiesShown = new Dictionary<SavedWorld, string>();
+        private readonly UiText titleText = new UiText();
+        private readonly UiText subtitleText = new UiText();
+        private readonly UiText messageText = new UiText();
+        private readonly UiText questionText = new UiText();
+        private SavedWorld subtitleFor;
+        private string subtitleShown;
+        private Panel questionPanel;
+        private SavedWorld questionFocus;
+        private WorldCopy questionCopy;
+        private string questionShown;
+
+        // The lobby's box.
+        private readonly UiText countText = new UiText();
+        private readonly UiText worldText = new UiText();
+        private readonly UiText savedText = new UiText();
+        private readonly UiText statusText = new UiText();
+        private readonly UiText modsText = new UiText();
+        private int countShown = -1;
+        private int maxShown = -1;
+        private bool worldShown;
+        private string worldTitle;
+        private string worldHost;
 
         public WorldWindow(Logger log, NetworkController network)
         {
@@ -119,6 +117,9 @@ namespace SummerSync.Unity.Menu
 
         /// <summary>Whether the lobby's box was drawn in the last frame: it says what the host's banner would.</summary>
         public static bool LobbyShown { get; private set; }
+
+        /// <summary>Where the lobby's box was last drawn, for what is drawn next to it (the players' names) to keep clear of.</summary>
+        public static Rect LobbyArea { get; private set; }
 
         /// <summary>Whether a window is open (the menu's buttons are held meanwhile).</summary>
         public bool IsOpen
@@ -197,7 +198,7 @@ namespace SummerSync.Unity.Menu
             mode = which;
             panel = Panel.Cards;
             Hush();
-            scroll = Vector2.zero;
+            firstRow = 0;
             Refresh();
             selected = -1;
             if (which == Mode.Host)
@@ -229,6 +230,7 @@ namespace SummerSync.Unity.Menu
             }
 
             ClearPhotos();
+            Forget();
             for (int i = 0; i < worlds.Count; i++)
             {
                 LoadPhoto(worlds[i].Photo);
@@ -392,7 +394,7 @@ namespace SummerSync.Unity.Menu
 
         // ---- Drawing ----
 
-        /// <summary>The window, or the host's bar. Only from OnGUI.</summary>
+        /// <summary>The window, or the lobby's box. Only from OnGUI, with the UI kit begun.</summary>
         public void OnGUI(bool menuShown, bool pickerOpen)
         {
             if (!inMenu)
@@ -400,11 +402,15 @@ namespace SummerSync.Unity.Menu
                 return;
             }
 
-            float k = Mathf.Max(1f, Screen.height / 1080f);
-            Styles(k);
             if (Event.current.type == EventType.Layout)
             {
                 LobbyShown = false;
+            }
+
+            if (spanishShown != Texts.Spanish)
+            {
+                spanishShown = Texts.Spanish;
+                Forget();
             }
 
             if (mode == Mode.Closed)
@@ -413,50 +419,49 @@ namespace SummerSync.Unity.Menu
                 if (lobby)
                 {
                     LobbyShown = true;
-                    LobbyBox(k);
+                    LobbyBox();
                 }
 
                 // With the lobby's box, a word goes in it.
                 if (Message != null && menuShown && !pickerOpen && !lobby)
                 {
-                    // A word left from a window that closed (loading failed): under the column.
-                    var area = new Rect((Screen.width - (640f * k)) * 0.5f, Screen.height * 0.2f, 640f * k, 44f * k);
-                    GUI.Box(area, GUIContent.none, panelStyle);
-                    GUI.Label(area, Message, messageStyle);
-                    if (GUI.Button(new Rect(area.xMax - (30f * k), area.y + (8f * k), 24f * k, 24f * k), "x", smallButtonStyle))
-                    {
-                        Hush();
-                    }
+                    MessageBar();
                 }
 
                 return;
             }
 
-            float width = Mathf.Min(1180f * k, Screen.width - (40f * k));
-            float height = Mathf.Min(820f * k, Screen.height - (40f * k));
-            var window = new Rect((Screen.width - width) * 0.5f, (Screen.height - height) * 0.5f, width, height);
-            GUI.Box(window, GUIContent.none, panelStyle);
-            string title = mode == Mode.Load ? Texts.Pick("LOAD SAVE", "CARGAR PARTIDA")
-                : (network.Manager.Mode == NetworkMode.Host ? Texts.Pick("CHANGE SAVE", "CAMBIAR PARTIDA") : Texts.Pick("HOST", "HOSTEAR"));
-            var titleRect = new Rect(window.x, window.y + (14f * k), window.width, 52f * k);
-            GUI.Label(new Rect(titleRect.x + (3f * k), titleRect.y + (3f * k), titleRect.width, titleRect.height), title, titleShadowStyle);
-            GUI.Label(titleRect, title, titleStyle);
-            float y = titleRect.yMax + (4f * k);
-            GUI.Label(new Rect(window.x + (24f * k), y, window.width - (48f * k), 24f * k), Subtitle(), lineStyle);
-            y += 34f * k;
+            // The kit's window: its plate hides what is behind (the game's own words of the menu).
+            float width = Mathf.Min(Screen.width - Ui.Ui.U(40f), Ui.Ui.U(1180f));
+            float height = Mathf.Min(Screen.height - Ui.Ui.U(40f), WindowHeight(width));
+            var window = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round((Screen.height - height) * 0.5f), width, height);
+            titleText.Set(mode == Mode.Load ? Texts.Pick("Load save", "Cargar partida")
+                : (network.Manager.Mode == NetworkMode.Host ? Texts.Pick("Change save", "Cambiar partida") : Texts.Pick("Host", "Hostear")));
+            Rect body = Ui.Ui.Window(window, titleText);
 
-            var body = new Rect(window.x + (24f * k), y, window.width - (48f * k), window.yMax - y - (96f * k));
+            float line = Ui.Ui.RowOf(UiRole.Body);
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float gap = Ui.Ui.U(8f);
+            subtitleText.Set(Subtitle());
+            Ui.Ui.Body(new Rect(body.x, body.y, body.width, line), subtitleText, UiColors.Muted);
+
+            // The foot, from the bottom up: the keys and the buttons, and over them what the window says.
+            float footY = body.yMax - control;
+            float said = Ui.Ui.U(48f);
+            float saidY = footY - gap - said;
+            float top = body.y + line + gap;
+            var area = new Rect(body.x, top, body.width, saidY - gap - top);
             switch (panel)
             {
                 case Panel.Copies:
-                    DrawCopies(body, k);
+                    DrawCopies(area);
                     break;
                 case Panel.Delete:
                 case Panel.Restore:
-                    DrawConfirm(body, k);
+                    DrawConfirm(area);
                     break;
                 default:
-                    DrawCards(body, k);
+                    DrawCards(area);
                     break;
             }
 
@@ -468,36 +473,54 @@ namespace SummerSync.Unity.Menu
 
             if (Message != null)
             {
-                GUI.Label(new Rect(window.x + (24f * k), window.yMax - (88f * k), window.width - (48f * k), 26f * k), Message, messageStyle);
+                messageText.Set(Message);
+                Ui.Ui.Cell(new Rect(body.x, saidY, body.width, said), messageText, messageBad ? UiColors.Warning : UiColors.Good);
             }
 
-            float buttonWidth = 230f * k;
-            float buttonY = window.yMax - (58f * k);
+            float buttonWidth = Ui.Ui.U(260f);
+            float right = body.xMax;
             if (mode == Mode.Host && panel == Panel.Cards)
             {
-                GUI.enabled = selected >= 0;
+                var cancel = new Rect(right - buttonWidth, footY, buttonWidth, control);
+                var go = new Rect(cancel.x - gap - buttonWidth, footY, buttonWidth, control);
                 bool hosting = network.Manager.Mode == NetworkMode.Host;
-                string go = selected == 0
+                string going = selected == 0
                     ? (hosting ? Texts.Pick("Start a new game", "Empezar partida nueva") : Texts.Pick("Host a new game", "Hostear partida nueva"))
                     : (hosting ? Texts.Pick("Use this save", "Usar esta partida") : Texts.Pick("Host this save", "Hostear esta partida"));
-                if (GUI.Button(new Rect(window.center.x - buttonWidth - (8f * k), buttonY, buttonWidth, 44f * k), go, chooseStyle))
+                if (Ui.Ui.Button(go, going, selected >= 0, UiButton.Main))
                 {
                     Host();
                 }
 
-                GUI.enabled = true;
-                if (mode != Mode.Closed && GUI.Button(new Rect(window.center.x + (8f * k), buttonY, buttonWidth, 44f * k), Texts.Pick("Cancel", "Cancelar"), buttonStyle))
+                if (mode != Mode.Closed && Ui.Ui.Button(cancel, Texts.Pick("Cancel", "Cancelar")))
                 {
                     Close();
                 }
+
+                right = go.x - gap;
+            }
+            else if (panel == Panel.Copies)
+            {
+                if (Ui.Ui.Button(new Rect(right - buttonWidth, footY, buttonWidth, control), Texts.Pick("Back", "Volver")))
+                {
+                    panel = Panel.Cards;
+                    Refresh();
+                }
+
+                right -= buttonWidth + gap;
             }
             else if (panel == Panel.Cards)
             {
-                if (GUI.Button(new Rect(window.center.x - (buttonWidth * 0.5f), buttonY, buttonWidth, 44f * k), Texts.Pick("Close", "Cerrar"), buttonStyle))
+                if (Ui.Ui.Button(new Rect(right - buttonWidth, footY, buttonWidth, control), Texts.Pick("Close", "Cerrar")))
                 {
                     Close();
                 }
+
+                right -= buttonWidth + gap;
             }
+
+            UiText keys = Ui.Ui.Of(panel == Panel.Cards ? Texts.Pick("[Esc] close", "[Esc] cerrar") : Texts.Pick("[Esc] back", "[Esc] volver"));
+            Ui.Ui.KeyLine(new Rect(body.x, footY, right - body.x, control), keys, Ui.Ui.Px(UiRole.Small), UiColors.Muted, TextAnchor.MiddleLeft, false, UiFace.Body);
 
             if (mode != Mode.Closed && Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Escape)
             {
@@ -515,7 +538,26 @@ namespace SummerSync.Unity.Menu
             // Last: a click no control of the window took stays in the window.
             if (mode != Mode.Closed)
             {
-                GUI.Button(new Rect(0f, 0f, Screen.width, Screen.height), GUIContent.none, GUIStyle.none);
+                GUI.Button(new Rect(0f, 0f, Screen.width, Screen.height), GUIContent.none, UiSkin.Bare);
+            }
+        }
+
+        // A word left from a window that closed (loading failed), without the lobby's box: on a plate of its own.
+        private void MessageBar()
+        {
+            messageText.Set(Message);
+            float pad = Ui.Ui.U(12f);
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float width = Mathf.Min(Screen.width - Ui.Ui.U(40f), Ui.Ui.U(720f));
+            int px = Ui.Ui.Px(UiRole.Body);
+            float textWidth = width - (3f * pad) - control;
+            float textHeight = Mathf.Max(control, Ui.Ui.ParagraphHeight(messageText, UiFace.Body, px, textWidth));
+            var area = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round(Screen.height * 0.2f), width, textHeight + (2f * pad));
+            Ui.Ui.Plate(area);
+            Ui.Ui.Paragraph(new Rect(area.x + pad, area.y + pad, textWidth, textHeight), messageText, UiFace.Body, px, messageBad ? UiColors.Warning : UiColors.White, TextAnchor.MiddleLeft);
+            if (Ui.Ui.Button(new Rect(area.xMax - pad - control, area.y + pad, control, control), "X"))
+            {
+                Hush();
             }
         }
 
@@ -524,9 +566,15 @@ namespace SummerSync.Unity.Menu
             bool hosting = network.Manager.Mode == NetworkMode.Host;
             if (panel == Panel.Copies && focus != null)
             {
-                return Texts.Spanish
-                    ? "Copias de \"" + focus.Title + "\": se guarda una cada vez que la cargás (quedan las últimas " + WorldCopies.Kept + ")."
-                    : "Copies of \"" + focus.Title + "\": one is kept each time you load it (the last " + WorldCopies.Kept + " stay).";
+                if (!ReferenceEquals(subtitleFor, focus) || subtitleShown == null)
+                {
+                    subtitleFor = focus;
+                    subtitleShown = Texts.Spanish
+                        ? "Copias de \"" + focus.Title + "\": se guarda una cada vez que la cargás (quedan las últimas " + WorldCopies.Kept + ")."
+                        : "Copies of \"" + focus.Title + "\": one is kept each time you load it (the last " + WorldCopies.Kept + " stay).";
+                }
+
+                return subtitleShown;
             }
 
             if (mode == Mode.Load)
@@ -543,124 +591,215 @@ namespace SummerSync.Unity.Menu
                 "Elegí con qué partida jugar con tus amigos, o empezá una nueva (sin la intro).");
         }
 
-        private void DrawCards(Rect body, float k)
+        // A card's parts, from its top: the photo, the name, the facts, when it was saved and a row of buttons.
+        private static float PhotoHeight(float cardWidth)
         {
-            float gap = 16f * k;
-            float cardWidth = 300f * k;
-            float photoHeight = (cardWidth - (16f * k)) * 9f / 16f;
-            float cardHeight = photoHeight + ((mode == Mode.Load ? 134f : 100f) * k);
+            return Mathf.Round((cardWidth - Ui.Ui.U(16f)) * 9f / 16f);
+        }
+
+        private static float CardHeight(float cardWidth)
+        {
+            return Ui.Ui.U(8f) + PhotoHeight(cardWidth) + Ui.Ui.U(6f) + Ui.Ui.RowOf(UiRole.Heading) + Ui.Ui.RowOf(UiRole.Body) + Ui.Ui.RowOf(UiRole.Small)
+                + Ui.Ui.U(6f) + Ui.Ui.RowOf(UiRole.Button) + Ui.Ui.U(10f);
+        }
+
+        // A card's back: dark on the plate, lighter under the mouse, framed in yellow when chosen.
+        private static void CardBack(Rect card, bool chosen)
+        {
+            bool hot = card.Contains(Event.current.mousePosition);
+            Ui.Ui.Fill(card, chosen ? UiColors.RowChosen : (hot ? UiColors.MaroonLight : UiColors.MaroonDeep));
+            Color edge = chosen ? UiColors.Yellow : (hot ? UiColors.White : UiColors.Alpha(UiColors.White, 0.5f));
+            Ui.Ui.Frame(card, edge, chosen ? Ui.Ui.Line * 2f : Ui.Ui.Line);
+        }
+
+        private static void DrawPhoto(Rect photo, Texture2D picture)
+        {
+            if (picture == null)
+            {
+                Ui.Ui.Fill(photo, new Color(0f, 0f, 0f, 0.35f));
+            }
+            else if (Event.current.type == EventType.Repaint)
+            {
+                GUI.DrawTexture(photo, picture, ScaleMode.ScaleAndCrop);
+            }
+        }
+
+        // As tall as the cards it has (no empty plate under one row of them), up to two rows and a half on a big screen; the
+        // copies and the questions take the tallest.
+        private float WindowHeight(float width)
+        {
+            float most = Ui.Ui.U(900f);
+            if (panel != Panel.Cards)
+            {
+                return most;
+            }
+
+            float pad = Ui.Ui.U(12f);
+            float gap = Ui.Ui.U(8f);
+            float fixedPart = (3f * pad) + Ui.Ui.RowOf(UiRole.Title) + Ui.Ui.RowOf(UiRole.Body) + gap + gap + Ui.Ui.U(48f) + gap + Ui.Ui.RowOf(UiRole.Button);
             int count = worlds.Count + (mode == Mode.Host ? 1 : 0);
             if (count == 0)
             {
-                GUI.Label(
-                    new Rect(body.x, body.y + (40f * k), body.width, 60f * k),
-                    Texts.Pick("There are no saves yet. Start one with NEW GAME, or from HOST.", "Todavía no hay partidas guardadas. Empezá una con NEW GAME, o desde HOST."),
-                    lineStyle);
+                return fixedPart + Ui.Ui.U(120f);
+            }
+
+            float cardGap = Ui.Ui.U(16f);
+            float cardWidth = Ui.Ui.U(300f);
+            int columns = ColumnsFor(width - (2f * pad), count, cardWidth, cardGap);
+            int rows = (count + columns - 1) / columns;
+            return Mathf.Min(most, fixedPart + (rows * (CardHeight(cardWidth) + cardGap)));
+        }
+
+        private static int ColumnsFor(float width, int count, float cardWidth, float gap)
+        {
+            float bar = Ui.Ui.U(14f);
+            return Mathf.Max(1, Mathf.Min(count, Mathf.FloorToInt((width - bar + gap) / (cardWidth + gap))));
+        }
+
+        private void DrawCards(Rect area)
+        {
+            float gap = Ui.Ui.U(16f);
+            float cardWidth = Ui.Ui.U(300f);
+            float cardHeight = CardHeight(cardWidth);
+            int count = worlds.Count + (mode == Mode.Host ? 1 : 0);
+            if (count == 0)
+            {
+                Ui.Ui.Body(
+                    new Rect(area.x, area.y + Ui.Ui.U(40f), area.width, Ui.Ui.RowOf(UiRole.Body)),
+                    Ui.Ui.Of(Texts.Pick("There are no saves yet. Start one with NEW GAME, or from HOST.", "Todavía no hay partidas guardadas. Empezá una con NEW GAME, o desde HOST.")),
+                    UiColors.Muted,
+                    TextAnchor.MiddleCenter);
                 return;
             }
 
-            int columns = Mathf.Max(1, Mathf.Min(count, Mathf.FloorToInt((body.width + gap) / (cardWidth + gap))));
+            // Whole rows of cards, moved by the wheel or the bar at the right (the kit's list).
+            int columns = ColumnsFor(area.width, count, cardWidth, gap);
             int rows = (count + columns - 1) / columns;
+            float row = cardHeight + gap;
+            int shown = Ui.Ui.List(area, rows, row, ref firstRow);
+            float listWidth = Ui.Ui.ListWidth(area, rows, row);
             float gridWidth = (columns * cardWidth) + ((columns - 1) * gap);
-            float contentHeight = (rows * cardHeight) + ((rows - 1) * gap);
-            bool scrolls = contentHeight > body.height;
-            var content = new Rect(0f, 0f, body.width - (scrolls ? 20f * k : 0f), contentHeight);
-            scroll = GUI.BeginScrollView(body, scroll, content);
-            float left = (content.width - gridWidth) * 0.5f;
-            for (int i = 0; i < count && mode != Mode.Closed; i++)
+            float left = Mathf.Round(area.x + ((listWidth - gridWidth) * 0.5f));
+            for (int r = 0; r < shown && mode != Mode.Closed; r++)
             {
-                int row = i / columns;
-                int column = i % columns;
-                var card = new Rect(left + (column * (cardWidth + gap)), row * (cardHeight + gap), cardWidth, cardHeight);
-                if (mode == Mode.Host && i == 0)
+                for (int c = 0; c < columns && mode != Mode.Closed; c++)
                 {
-                    DrawNewCard(card, photoHeight, k);
-                }
-                else
-                {
-                    DrawCard(worlds[i - (mode == Mode.Host ? 1 : 0)], i, card, photoHeight, k);
+                    int i = ((firstRow + r) * columns) + c;
+                    if (i >= count)
+                    {
+                        break;
+                    }
+
+                    var card = new Rect(left + (c * (cardWidth + gap)), area.y + (r * row), cardWidth, cardHeight);
+                    if (mode == Mode.Host && i == 0)
+                    {
+                        DrawNewCard(card);
+                    }
+                    else
+                    {
+                        DrawCard(worlds[i - (mode == Mode.Host ? 1 : 0)], i, card);
+                    }
                 }
             }
-
-            GUI.EndScrollView();
         }
 
-        private void DrawNewCard(Rect card, float photoHeight, float k)
+        private void DrawNewCard(Rect card)
         {
-            bool chosen = selected == 0;
-            bool hot = card.Contains(Event.current.mousePosition);
-            GUI.DrawTexture(card, chosen ? chosenTexture : (hot ? cardHotTexture : cardTexture));
-            var inner = new Rect(card.x + (4f * k), card.y + (4f * k), card.width - (8f * k), card.height - (8f * k));
-            GUI.DrawTexture(inner, cardTexture);
-            var photo = new Rect(card.x + (8f * k), card.y + (8f * k), card.width - (16f * k), photoHeight);
-            GUI.DrawTexture(photo, shadeTexture);
-            GUI.Label(photo, "+", plusStyle);
-            float y = photo.yMax + (8f * k);
-            GUI.Label(new Rect(card.x + (12f * k), y, card.width - (24f * k), 28f * k), Texts.Pick("NEW GAME", "PARTIDA NUEVA"), nameStyle);
-            GUI.Label(
-                new Rect(card.x + (12f * k), y + (30f * k), card.width - (24f * k), 40f * k),
-                Texts.Pick("Fill in the licence and start at home, without the intro.", "Pone nombre en la licencia y empieza en casa, sin la intro."),
-                smallStyle);
-            if (GUI.Button(card, GUIContent.none, GUIStyle.none))
+            CardBack(card, selected == 0);
+            float pad = Ui.Ui.U(8f);
+            var photo = new Rect(card.x + pad, card.y + pad, card.width - (2f * pad), PhotoHeight(card.width));
+            DrawPhoto(photo, null);
+            Ui.Ui.Label(photo, Ui.Ui.Of("+"), UiFace.Caps, Mathf.RoundToInt(Ui.Ui.Px(UiRole.Big) * 1.8f), UiColors.Yellow, TextAnchor.MiddleCenter, true);
+            float x = card.x + Ui.Ui.U(12f);
+            float inner = card.width - Ui.Ui.U(24f);
+            float y = photo.yMax + Ui.Ui.U(6f);
+            float head = Ui.Ui.RowOf(UiRole.Heading);
+            Ui.Ui.Label(new Rect(x, y, inner, head), Ui.Ui.Of(Texts.Pick("New game", "Partida nueva")), UiFace.Caps, UiRole.Heading, UiColors.Yellow, TextAnchor.MiddleLeft, true);
+            y += head;
+            Ui.Ui.Paragraph(
+                new Rect(x, y, inner, card.yMax - y - Ui.Ui.U(10f)),
+                Ui.Ui.Of(Texts.Pick("Fill in the licence and start at home, without the intro.", "Pone nombre en la licencia y empieza en casa, sin la intro.")),
+                UiFace.Body,
+                Ui.Ui.Px(UiRole.Body),
+                UiColors.Muted);
+            if (GUI.Button(card, GUIContent.none, UiSkin.Bare))
             {
                 selected = 0;
                 Hush();
             }
         }
 
-        private void DrawCard(SavedWorld world, int index, Rect card, float photoHeight, float k)
+        private void DrawCard(SavedWorld world, int index, Rect card)
         {
             bool chosen = mode == Mode.Host && selected == index;
             bool current = SaveWorlds.IsCurrent(world) && network.Manager.Mode == NetworkMode.Host;
-            bool hot = card.Contains(Event.current.mousePosition);
-            GUI.DrawTexture(card, chosen ? chosenTexture : (hot ? cardHotTexture : cardTexture));
-            var inner = new Rect(card.x + (4f * k), card.y + (4f * k), card.width - (8f * k), card.height - (8f * k));
-            GUI.DrawTexture(inner, cardTexture);
-            var photo = new Rect(card.x + (8f * k), card.y + (8f * k), card.width - (16f * k), photoHeight);
+            CardBack(card, chosen);
+            float pad = Ui.Ui.U(8f);
+            var photo = new Rect(card.x + pad, card.y + pad, card.width - (2f * pad), PhotoHeight(card.width));
             Texture2D picture = Photo(world.Photo);
-            if (picture != null)
+            DrawPhoto(photo, picture);
+            if (picture == null)
             {
-                GUI.DrawTexture(photo, picture, ScaleMode.ScaleAndCrop);
-            }
-            else
-            {
-                GUI.DrawTexture(photo, shadeTexture);
-                GUI.Label(photo, Texts.Pick("No photo yet:\nit is taken when saving", "Sin foto todavía:\nse saca al guardar"), smallStyle);
+                Ui.Ui.Paragraph(
+                    new Rect(photo.x + pad, photo.y, photo.width - (2f * pad), photo.height),
+                    Ui.Ui.Of(Texts.Pick("No photo yet:\nit is taken when saving", "Sin foto todavía:\nse saca al guardar")),
+                    UiFace.Body,
+                    Ui.Ui.Px(UiRole.Small),
+                    UiColors.Muted,
+                    TextAnchor.MiddleCenter);
             }
 
-            if (world.IsGame || current || world.PermaDeath)
+            // What the card is, on chips over its photo.
+            float chipLeft = photo.x + Ui.Ui.U(6f);
+            float chipX = chipLeft;
+            float chipY = photo.y + Ui.Ui.U(6f);
+            float chipHeight = Ui.Ui.U(24f);
+            if (current || world.IsGame)
             {
-                string tag = current ? Texts.Pick("IN THE LOBBY", "LA DEL LOBBY") : (world.IsGame ? Texts.Pick("THE GAME'S SAVE", "PARTIDA DEL JUEGO") : string.Empty);
-                if (world.PermaDeath)
+                UiText tag = Ui.Ui.Of(current ? Texts.Pick("In the lobby", "La del lobby") : Texts.Pick("The game's save", "Partida del juego"));
+                float wide = Ui.Ui.ChipWidth(tag);
+                Ui.Ui.Chip(new Rect(chipX, chipY, wide, chipHeight), tag, UiColors.Hud, current ? UiColors.Good : UiColors.Yellow);
+                chipX += wide + Ui.Ui.U(4f);
+            }
+
+            if (world.PermaDeath)
+            {
+                UiText tag = Ui.Ui.Of(Texts.Pick("Permanent death", "Muerte permanente"));
+                float wide = Ui.Ui.ChipWidth(tag);
+                if (chipX + wide > photo.xMax - Ui.Ui.U(6f))
                 {
-                    tag += (tag.Length > 0 ? " · " : string.Empty) + Texts.Pick("PERMANENT DEATH", "MUERTE PERMANENTE");
+                    chipX = chipLeft;
+                    chipY += chipHeight + Ui.Ui.U(4f);
                 }
 
-                var tagRect = new Rect(photo.x, photo.y, photo.width, 22f * k);
-                GUI.DrawTexture(tagRect, shadeTexture);
-                GUI.Label(tagRect, tag, tagStyle);
+                Ui.Ui.Chip(new Rect(chipX, chipY, wide, chipHeight), tag, UiColors.Bad, UiColors.White);
             }
 
-            float y = photo.yMax + (8f * k);
-            GUI.Label(new Rect(card.x + (12f * k), y, card.width - (24f * k), 28f * k), world.Title, nameStyle);
-            y += 28f * k;
-            GUI.Label(new Rect(card.x + (12f * k), y, card.width - (24f * k), 22f * k), Facts(world), lineStyle);
-            y += 22f * k;
-            GUI.Label(new Rect(card.x + (12f * k), y, card.width - (24f * k), 20f * k), Saved(world.SavedAt, world.HasSave), smallStyle);
-            y += 26f * k;
-
+            float x = card.x + Ui.Ui.U(12f);
+            float inner = card.width - Ui.Ui.U(24f);
+            float y = photo.yMax + Ui.Ui.U(6f);
+            float head = Ui.Ui.RowOf(UiRole.Heading);
+            Ui.Ui.Label(new Rect(x, y, inner, head), Ui.Ui.Of(world.Title), UiFace.Caps, UiRole.Heading, UiColors.White, TextAnchor.MiddleLeft, true);
+            y += head;
+            float line = Ui.Ui.RowOf(UiRole.Body);
+            Ui.Ui.Body(new Rect(x, y, inner, line), Ui.Ui.Of(FactsOf(world)), UiColors.White);
+            y += line;
+            float small = Ui.Ui.RowOf(UiRole.Small);
+            Ui.Ui.Label(new Rect(x, y, inner, small), Ui.Ui.Of(SavedOf(world, world.SavedAt, world.HasSave)), UiFace.Body, UiRole.Small, UiColors.Muted);
+            y += small + Ui.Ui.U(6f);
+            float clickable = y - card.y;
+            float control = Ui.Ui.RowOf(UiRole.Button);
             if (mode == Mode.Load)
             {
                 // The game's own save is not the mod's to delete: its card has only its copies.
-                float small = world.IsGame ? card.width - (24f * k) : (card.width - (32f * k)) * 0.5f;
-                GUI.enabled = world.Copies.Count > 0;
-                if (GUI.Button(new Rect(card.x + (12f * k), y, small, 28f * k), Texts.Pick("Copies (", "Copias (") + world.Copies.Count + ")", smallButtonStyle))
+                float gap = Ui.Ui.U(8f);
+                float half = world.IsGame ? inner : Mathf.Floor((inner - gap) * 0.5f);
+                if (Ui.Ui.Button(new Rect(x, y, half, control), Ui.Ui.Of(CopiesOf(world)), world.Copies.Count > 0))
                 {
                     ShowCopies(world);
                 }
 
-                GUI.enabled = true;
-                if (!world.IsGame && GUI.Button(new Rect(card.xMax - (12f * k) - small, y, small, 28f * k), Texts.Pick("Delete", "Borrar"), smallButtonStyle))
+                if (!world.IsGame && panel == Panel.Cards && Ui.Ui.Button(new Rect(x + inner - half, y, half, control), Texts.Pick("Delete", "Borrar")))
                 {
                     focus = world;
                     panel = Panel.Delete;
@@ -671,8 +810,8 @@ namespace SummerSync.Unity.Menu
             {
                 // The game's own switch, as its licence leaves it in the save: with it a death deletes the world; without
                 // it the player comes back at home.
-                string text = Texts.Pick("Permanent death: ", "Muerte permanente: ") + (world.PermaDeath ? Texts.Pick("YES", "SÍ") : "NO");
-                if (GUI.Button(new Rect(card.x + (12f * k), y, card.width - (24f * k), 28f * k), text, smallButtonStyle))
+                string text = world.PermaDeath ? Texts.Pick("Permanent death: yes", "Muerte permanente: sí") : Texts.Pick("Permanent death: no", "Muerte permanente: no");
+                if (Ui.Ui.Button(new Rect(x, y, inner, control), text))
                 {
                     string problem;
                     if (SaveWorlds.SetPermaDeath(world, !world.PermaDeath, out problem))
@@ -689,7 +828,7 @@ namespace SummerSync.Unity.Menu
                 }
             }
 
-            if (GUI.Button(new Rect(card.x, card.y, card.width, y - card.y), GUIContent.none, GUIStyle.none))
+            if (GUI.Button(new Rect(card.x, card.y, card.width, clickable), GUIContent.none, UiSkin.Bare))
             {
                 Hush();
                 if (mode == Mode.Load)
@@ -708,7 +847,8 @@ namespace SummerSync.Unity.Menu
             focus = world;
             panel = Panel.Copies;
             Hush();
-            scroll = Vector2.zero;
+            firstCopy = 0;
+            Forget();
             try
             {
                 copies = SaveWorlds.Copies(world);
@@ -726,50 +866,66 @@ namespace SummerSync.Unity.Menu
             }
         }
 
-        private void DrawCopies(Rect body, float k)
+        private void DrawCopies(Rect area)
         {
-            float row = 112f * k;
-            float y = body.y;
             if (copies.Count == 0)
             {
-                GUI.Label(new Rect(body.x, y + (20f * k), body.width, 40f * k), Texts.Pick("This save has no copies yet.", "Esta partida no tiene copias todavía."), lineStyle);
+                Ui.Ui.Body(
+                    new Rect(area.x, area.y + Ui.Ui.U(20f), area.width, Ui.Ui.RowOf(UiRole.Body)),
+                    Ui.Ui.Of(Texts.Pick("This save has no copies yet.", "Esta partida no tiene copias todavía.")),
+                    UiColors.Muted,
+                    TextAnchor.MiddleCenter);
+                return;
             }
 
-            for (int i = 0; i < copies.Count && y + row <= body.yMax; i++)
+            Ui.Ui.Table(area, UiColors.Alpha(Color.black, 0.18f));
+            float edge = Ui.Ui.Line;
+            var inside = new Rect(area.x + edge, area.y + edge, area.width - (2f * edge), area.height - (2f * edge));
+            float row = Ui.Ui.U(112f);
+            int shown = Ui.Ui.List(inside, copies.Count, row, ref firstCopy);
+            float width = Ui.Ui.ListWidth(inside, copies.Count, row);
+            float pad = Ui.Ui.U(10f);
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float buttonWidth = Ui.Ui.U(220f);
+            float head = Ui.Ui.RowOf(UiRole.Heading);
+            float line = Ui.Ui.RowOf(UiRole.Body);
+            float small = Ui.Ui.RowOf(UiRole.Small);
+            for (int n = 0; n < shown && panel == Panel.Copies; n++)
             {
+                int i = firstCopy + n;
                 WorldCopy copy = copies[i];
-                var area = new Rect(body.x, y, body.width, row - (10f * k));
-                GUI.DrawTexture(area, cardTexture);
-                var photo = new Rect(area.x + (8f * k), area.y + (6f * k), 160f * k, 90f * k);
-                Texture2D picture = Photo(copy.Photo);
-                GUI.DrawTexture(photo, picture != null ? picture : (Texture)shadeTexture, ScaleMode.ScaleAndCrop);
-                float x = photo.xMax + (16f * k);
+                var each = new Rect(inside.x, inside.y + (n * row), width, row);
+                Ui.Ui.Row(each, i, false);
+                var photo = new Rect(each.x + pad, Mathf.Round(each.y + ((row - Ui.Ui.U(90f)) * 0.5f)), Ui.Ui.U(160f), Ui.Ui.U(90f));
+                DrawPhoto(photo, Photo(copy.Photo));
+                float x = photo.xMax + Ui.Ui.U(16f);
+                float words = each.xMax - pad - buttonWidth - pad - x;
                 SavedWorld summary = copy.Summary;
-                GUI.Label(new Rect(x, area.y + (8f * k), area.width - x + area.x - (200f * k), 28f * k), summary == null ? copy.Name : summary.Title, nameStyle);
-                GUI.Label(new Rect(x, area.y + (38f * k), area.width - x + area.x - (200f * k), 22f * k), summary == null ? string.Empty : Facts(summary), lineStyle);
-                GUI.Label(new Rect(x, area.y + (62f * k), area.width - x + area.x - (200f * k), 20f * k), Saved(copy.SavedAt, true), smallStyle);
+                float y = each.y + Ui.Ui.U(8f);
+                Ui.Ui.Label(new Rect(x, y, words, head), Ui.Ui.Of(summary == null ? copy.Name : summary.Title), UiFace.Caps, UiRole.Heading, UiColors.White, TextAnchor.MiddleLeft, true);
+                y += head;
+                if (summary != null)
+                {
+                    Ui.Ui.Body(new Rect(x, y, words, line), Ui.Ui.Of(FactsOf(summary)), UiColors.White);
+                }
+
+                y += line;
+                Ui.Ui.Label(new Rect(x, y, words, small), Ui.Ui.Of(SavedOf(copy, copy.SavedAt, true)), UiFace.Body, UiRole.Small, UiColors.Muted);
+                var button = new Rect(each.xMax - pad - buttonWidth, Mathf.Round(each.y + ((row - control) * 0.5f)), buttonWidth, control);
                 if (copy.Hash == focusHash)
                 {
-                    GUI.Label(new Rect(area.xMax - (190f * k), area.y + (30f * k), 180f * k, 30f * k), Texts.Pick("Same as now", "Es la de ahora"), lineStyle);
+                    Ui.Ui.Body(button, Ui.Ui.Of(Texts.Pick("Same as now", "Es la de ahora")), UiColors.Muted, TextAnchor.MiddleCenter);
                 }
-                else if (GUI.Button(new Rect(area.xMax - (190f * k), area.y + (30f * k), 180f * k, 36f * k), Texts.Pick("Restore", "Restaurar"), chooseStyle))
+                else if (Ui.Ui.Button(button, Texts.Pick("Restore", "Restaurar")))
                 {
                     restoring = copy;
                     panel = Panel.Restore;
                     Hush();
                 }
-
-                y += row;
-            }
-
-            if (GUI.Button(new Rect(body.center.x - (115f * k), body.yMax + (38f * k), 230f * k, 44f * k), Texts.Pick("Back", "Volver"), buttonStyle))
-            {
-                panel = Panel.Cards;
-                Refresh();
             }
         }
 
-        private void DrawConfirm(Rect body, float k)
+        private void DrawConfirm(Rect area)
         {
             if (focus == null || (panel == Panel.Restore && restoring == null))
             {
@@ -777,26 +933,21 @@ namespace SummerSync.Unity.Menu
                 return;
             }
 
-            string question;
-            if (panel == Panel.Delete)
-            {
-                question = Texts.Spanish
-                    ? "¿Borrar \"" + focus.Title + "\"?\nSe borra con su foto y sus copias, y no se puede deshacer."
-                    : "Delete \"" + focus.Title + "\"?\nIt goes with its photo and its copies, and it cannot be undone.";
-            }
-            else
-            {
-                question = Texts.Spanish
-                    ? "¿Volver \"" + focus.Title + "\" a como estaba " + Saved(restoring.SavedAt, true).ToLowerInvariant() + "?\nLo que tiene ahora queda como una copia más."
-                    : "Restore \"" + focus.Title + "\" to how it was when " + Saved(restoring.SavedAt, true).ToLowerInvariant() + "?\nWhat it has now is kept as one more copy.";
-            }
-
-            var area = new Rect(body.x + (body.width * 0.15f), body.y + (body.height * 0.25f), body.width * 0.7f, 150f * k);
-            GUI.DrawTexture(area, cardTexture);
-            GUI.Label(new Rect(area.x + (16f * k), area.y + (16f * k), area.width - (32f * k), 70f * k), question, lineStyle);
-            float buttonWidth = 200f * k;
+            questionText.Set(Question());
+            float pad = Ui.Ui.U(20f);
+            float width = Mathf.Round(area.width * 0.7f);
+            int px = Ui.Ui.Px(UiRole.Body);
+            float textHeight = Ui.Ui.ParagraphHeight(questionText, UiFace.Body, px, width - (2f * pad));
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float height = pad + textHeight + pad + control + pad;
+            var box = new Rect(Mathf.Round(area.center.x - (width * 0.5f)), Mathf.Round(area.y + ((area.height - height) * 0.4f)), width, height);
+            Ui.Ui.Table(box, UiColors.MaroonDeep);
+            Ui.Ui.Paragraph(new Rect(box.x + pad, box.y + pad, box.width - (2f * pad), textHeight), questionText, UiFace.Body, px, UiColors.White);
+            float buttonWidth = Ui.Ui.U(220f);
+            float gap = Ui.Ui.U(8f);
+            float buttonY = box.yMax - pad - control;
             string confirm = panel == Panel.Delete ? Texts.Pick("Delete", "Borrar") : Texts.Pick("Restore", "Restaurar");
-            if (GUI.Button(new Rect(area.center.x - buttonWidth - (8f * k), area.yMax - (56f * k), buttonWidth, 42f * k), confirm, panel == Panel.Delete ? dangerStyle : chooseStyle))
+            if (Ui.Ui.Button(new Rect(box.center.x - gap - buttonWidth, buttonY, buttonWidth, control), confirm, true, UiButton.Main))
             {
                 string problem;
                 if (panel == Panel.Delete)
@@ -837,10 +988,85 @@ namespace SummerSync.Unity.Menu
                 return;
             }
 
-            if (GUI.Button(new Rect(area.center.x + (8f * k), area.yMax - (56f * k), buttonWidth, 42f * k), Texts.Pick("Cancel", "Cancelar"), buttonStyle))
+            if (Ui.Ui.Button(new Rect(box.center.x + gap, buttonY, buttonWidth, control), Texts.Pick("Cancel", "Cancelar")))
             {
                 panel = panel == Panel.Restore ? Panel.Copies : Panel.Cards;
             }
+        }
+
+        // What the confirmation asks, made once for what it asks about.
+        private string Question()
+        {
+            if (questionShown != null && questionPanel == panel && ReferenceEquals(questionFocus, focus) && ReferenceEquals(questionCopy, restoring))
+            {
+                return questionShown;
+            }
+
+            questionPanel = panel;
+            questionFocus = focus;
+            questionCopy = restoring;
+            if (panel == Panel.Delete)
+            {
+                questionShown = Texts.Spanish
+                    ? "¿Borrar \"" + focus.Title + "\"?\nSe borra con su foto y sus copias, y no se puede deshacer."
+                    : "Delete \"" + focus.Title + "\"?\nIt goes with its photo and its copies, and it cannot be undone.";
+            }
+            else
+            {
+                questionShown = Texts.Spanish
+                    ? "¿Volver \"" + focus.Title + "\" a como estaba " + Saved(restoring.SavedAt, true).ToLowerInvariant() + "?\nLo que tiene ahora queda como una copia más."
+                    : "Restore \"" + focus.Title + "\" to how it was when " + Saved(restoring.SavedAt, true).ToLowerInvariant() + "?\nWhat it has now is kept as one more copy.";
+            }
+
+            return questionShown;
+        }
+
+        private string FactsOf(SavedWorld world)
+        {
+            string text;
+            if (!factsShown.TryGetValue(world, out text))
+            {
+                text = Facts(world);
+                factsShown[world] = text;
+            }
+
+            return text;
+        }
+
+        private string SavedOf(object key, DateTime at, bool has)
+        {
+            string text;
+            if (!savedShown.TryGetValue(key, out text))
+            {
+                text = Saved(at, has);
+                savedShown[key] = text;
+            }
+
+            return text;
+        }
+
+        private string CopiesOf(SavedWorld world)
+        {
+            string text;
+            if (!copiesShown.TryGetValue(world, out text))
+            {
+                text = Texts.Pick("Copies (", "Copias (") + world.Copies.Count + ")";
+                copiesShown[world] = text;
+            }
+
+            return text;
+        }
+
+        // What was made to show is made again (the language changed, the list was read again).
+        private void Forget()
+        {
+            factsShown.Clear();
+            savedShown.Clear();
+            copiesShown.Clear();
+            subtitleShown = null;
+            questionShown = null;
+            worldShown = false;
+            countShown = -1;
         }
 
         /// <summary>INVITE: Steam's invite, if this game has a Steam lobby.</summary>
@@ -882,7 +1108,7 @@ namespace SummerSync.Unity.Menu
         }
 
         // The lobby's box, over the column: which world the guests get and from when, who is in, and what is going on.
-        private void LobbyBox(float k)
+        private void LobbyBox()
         {
             Rect column = MenuColumn.ColumnArea;
             if (column.width <= 0f)
@@ -909,36 +1135,94 @@ namespace SummerSync.Unity.Menu
                                 : Texts.Pick("A session without a Steam lobby: no one can be invited.", "Sesión sin lobby de Steam: no se puede invitar."))));
             }
 
-            float pad = 16f * k;
-            float width = 360f * k;
-            if (!ReferenceEquals(status, statusShown))
-            {
-                statusShown = status;
-                statusContent = status == null ? null : new GUIContent(status);
-                statusHeight = status == null ? 0f : smallStyle.CalcHeight(statusContent, width - (2f * pad));
-            }
-
             // How the players' mods differ, if they do.
             string mods = ModNotices.LobbyText(manager);
-            if (!ReferenceEquals(mods, modsShown))
+            if (count != countShown || manager.MaxPlayers != maxShown)
             {
-                modsShown = mods;
-                modsContent = mods == null ? null : new GUIContent(mods);
-                modsHeight = mods == null ? 0f : modsStyle.CalcHeight(modsContent, width - (2f * pad));
+                countShown = count;
+                maxShown = manager.MaxPlayers;
+                countText.Set(count + " / " + maxShown + Texts.Pick(" players", " jugadores"));
             }
 
-            float height = pad + (30f * k) + (26f * k) + (saved != null ? 22f * k : 0f) + (10f * k) + (count * 24f * k) + (status != null ? statusHeight + (8f * k) : 0f)
-                + (mods != null ? modsHeight + (10f * k) : 0f) + pad;
-            float right = Mathf.Min(Screen.width - (16f * k), column.xMax + (6f * k));
-            var box = new Rect(right - width, Mathf.Max(16f * k, column.y - (18f * k) - height), width, height);
-            GUI.Box(box, GUIContent.none, roundedStyle);
+            WorldLine(title, guest);
+            savedText.Set(saved);
+            statusText.Set(status);
+            modsText.Set(mods);
 
-            float x = box.x + pad;
-            float inner = box.width - (2f * pad);
-            float y = box.y + pad;
-            GUI.Label(new Rect(x, y, inner, 30f * k), "LOBBY", lobbyTitleStyle);
-            GUI.Label(new Rect(x, y, inner, 30f * k), count + " / " + manager.MaxPlayers + Texts.Pick(" players", " jugadores"), lobbyCountStyle);
-            y += 30f * k;
+            float pad = Ui.Ui.U(12f);
+            float width = Mathf.Min(Screen.width - Ui.Ui.U(32f), Ui.Ui.U(460f));
+            float inner = width - (2f * pad);
+            float line = Ui.Ui.RowOf(UiRole.Body);
+            float small = Ui.Ui.RowOf(UiRole.Small);
+            float gap = Ui.Ui.U(8f);
+            int smallPx = Ui.Ui.Px(UiRole.Small);
+            float statusHeight = status == null ? 0f : Ui.Ui.ParagraphHeight(statusText, UiFace.Body, smallPx, inner);
+            float modsHeight = mods == null ? 0f : Ui.Ui.ParagraphHeight(modsText, UiFace.Body, smallPx, inner);
+            float height = pad + Ui.Ui.RowOf(UiRole.Title) + pad + line + (saved != null ? small : 0f) + gap + (count * line)
+                + (status != null ? gap + statusHeight : 0f) + (mods != null ? gap + modsHeight : 0f) + pad;
+            float right = Mathf.Min(Screen.width - Ui.Ui.U(16f), column.xMax + Ui.Ui.U(6f));
+            var box = new Rect(Mathf.Round(right - width), Mathf.Round(Mathf.Max(Ui.Ui.U(16f), column.y - Ui.Ui.U(18f) - height)), width, Mathf.Round(height));
+            LobbyArea = box;
+            Rect body = Ui.Ui.Window(box, Ui.Ui.Of("Lobby"), countText);
+
+            float y = body.y;
+            Ui.Ui.Body(new Rect(body.x, y, body.width, line), worldText, UiColors.White);
+            y += line;
+            if (saved != null)
+            {
+                Ui.Ui.Label(new Rect(body.x, y, body.width, small), savedText, UiFace.Body, UiRole.Small, UiColors.Muted);
+                y += small;
+            }
+
+            // Who is in, a row each, the host with its chip.
+            y += gap;
+            float inset = Ui.Ui.U(10f);
+            float chipHeight = Ui.Ui.U(22f);
+            for (int i = 0; i < count; i++)
+            {
+                PlayerInfo player = players[i];
+                var each = new Rect(body.x, y, body.width, line);
+                Ui.Ui.Row(each, i, false);
+                float chip = 0f;
+                if (player.IsHost)
+                {
+                    UiText host = Ui.Ui.Of(Texts.Pick("Host", "Anfitrión"));
+                    chip = Ui.Ui.ChipWidth(host);
+                    Ui.Ui.Chip(new Rect(each.xMax - inset - chip, Mathf.Round(each.y + ((line - chipHeight) * 0.5f)), chip, chipHeight), host, UiColors.Yellow, Color.black);
+                    chip += Ui.Ui.U(8f);
+                }
+
+                Ui.Ui.Body(new Rect(each.x + inset, each.y, each.width - (2f * inset) - chip, line), Ui.Ui.Of(player.Name), UiColors.White);
+                y += line;
+            }
+
+            if (status != null)
+            {
+                y += gap;
+                Color color = Message != null ? (messageBad ? UiColors.Warning : UiColors.Good) : UiColors.Muted;
+                Ui.Ui.Paragraph(new Rect(body.x, y, body.width, statusHeight), statusText, UiFace.Body, smallPx, color);
+                y += statusHeight;
+            }
+
+            if (mods != null)
+            {
+                y += gap;
+                Ui.Ui.Paragraph(new Rect(body.x, y, body.width, modsHeight), modsText, UiFace.Body, smallPx, UiColors.Warning);
+            }
+        }
+
+        // The box's line of the world: its name, or whose it is, made again only when that changes.
+        private void WorldLine(string title, bool guest)
+        {
+            string host = guest && string.IsNullOrEmpty(title) ? HostWorld.HostNameShown : null;
+            if (worldShown && title == worldTitle && host == worldHost)
+            {
+                return;
+            }
+
+            worldShown = true;
+            worldTitle = title;
+            worldHost = host;
             string world;
             if (!string.IsNullOrEmpty(title))
             {
@@ -946,41 +1230,14 @@ namespace SummerSync.Unity.Menu
             }
             else if (guest)
             {
-                world = Texts.Spanish ? "Partida de " + HostWorld.HostNameShown : HostWorld.HostNameShown + "'s save";
+                world = Texts.Spanish ? "Partida de " + host : host + "'s save";
             }
             else
             {
                 world = Texts.Pick("Empty save", "Partida vacía");
             }
 
-            GUI.Label(new Rect(x, y, inner, 26f * k), world, nameStyle);
-            y += 26f * k;
-            if (saved != null)
-            {
-                GUI.Label(new Rect(x, y, inner, 22f * k), saved, smallStyle);
-                y += 22f * k;
-            }
-
-            y += 10f * k;
-            for (int i = 0; i < count; i++)
-            {
-                PlayerInfo player = players[i];
-                GUI.Label(new Rect(x, y, inner, 24f * k), "•  " + player.Name + (player.IsHost ? Texts.Pick("   (host)", "   (anfitrión)") : string.Empty), lineStyle);
-                y += 24f * k;
-            }
-
-            if (status != null)
-            {
-                y += 8f * k;
-                GUI.Label(new Rect(x, y, inner, statusHeight), statusContent, Message != null ? messageLeftStyle : smallStyle);
-                y += statusHeight;
-            }
-
-            if (mods != null)
-            {
-                y += 10f * k;
-                GUI.Label(new Rect(x, y, inner, modsHeight), modsContent, modsStyle);
-            }
+            worldText.Set(world);
         }
 
         private static string Facts(SavedWorld world)
@@ -1078,123 +1335,6 @@ namespace SummerSync.Unity.Menu
             }
 
             photos.Clear();
-        }
-
-        // ---- Styles ----
-
-        private void Styles(float k)
-        {
-            if (panelStyle != null && stylesFor == k)
-            {
-                return;
-            }
-
-            stylesFor = k;
-            if (panelTexture == null)
-            {
-                panelTexture = Solid(new Color(0.07f, 0.08f, 0.1f, 0.95f));
-                cardTexture = Solid(new Color(0.13f, 0.14f, 0.17f, 1f));
-                cardHotTexture = Solid(new Color(0.55f, 0.5f, 0.3f, 1f));
-                chosenTexture = Solid(new Color(0.98f, 0.86f, 0.2f, 1f));
-                greenTexture = Solid(new Color(0.18f, 0.55f, 0.32f, 1f));
-                redTexture = Solid(new Color(0.62f, 0.16f, 0.14f, 1f));
-                shadeTexture = Solid(new Color(0f, 0f, 0f, 0.55f));
-                roundedTexture = Rounded(new Color(0.06f, 0.07f, 0.09f, 0.9f), new Color(0.98f, 0.86f, 0.2f, 0.9f));
-            }
-
-            roundedStyle = new GUIStyle(GUI.skin.box) { border = new RectOffset(22, 22, 22, 22) };
-            roundedStyle.normal.background = roundedTexture;
-
-            Font font = MenuColumn.GameFont != null && MenuColumn.GameFont.dynamic ? MenuColumn.GameFont : null;
-            panelStyle = new GUIStyle(GUI.skin.box);
-            panelStyle.normal.background = panelTexture;
-            titleStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(40 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            if (font != null)
-            {
-                titleStyle.font = font;
-                titleStyle.fontStyle = FontStyle.Normal;
-            }
-
-            titleStyle.normal.textColor = new Color(0.98f, 0.86f, 0.2f);
-            titleShadowStyle = new GUIStyle(titleStyle);
-            titleShadowStyle.normal.textColor = new Color(0f, 0f, 0f, 0.85f);
-            nameStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(19 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, clipping = TextClipping.Clip };
-            nameStyle.normal.textColor = Color.white;
-            lineStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(15 * k), alignment = TextAnchor.MiddleLeft, wordWrap = true };
-            lineStyle.normal.textColor = new Color(0.9f, 0.91f, 0.93f);
-            smallStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(13 * k), alignment = TextAnchor.MiddleLeft, wordWrap = true };
-            smallStyle.normal.textColor = new Color(0.68f, 0.7f, 0.74f);
-            modsStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(13 * k), alignment = TextAnchor.UpperLeft, wordWrap = true, richText = false };
-            modsStyle.normal.textColor = new Color(1f, 0.78f, 0.35f);
-            modsShown = null;
-            modsContent = null;
-            modsHeight = 0f;
-            tagStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(12 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            tagStyle.normal.textColor = new Color(0.98f, 0.86f, 0.2f);
-            plusStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(72 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            if (font != null)
-            {
-                plusStyle.font = font;
-            }
-
-            plusStyle.normal.textColor = new Color(0.98f, 0.86f, 0.2f);
-            buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(17 * k), fontStyle = FontStyle.Bold };
-            smallButtonStyle = new GUIStyle(GUI.skin.button) { fontSize = Mathf.RoundToInt(13 * k) };
-            chooseStyle = Colored(buttonStyle, greenTexture);
-            dangerStyle = Colored(buttonStyle, redTexture);
-            messageStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(15 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = true };
-            messageStyle.normal.textColor = new Color(1f, 0.82f, 0.4f);
-            messageLeftStyle = new GUIStyle(messageStyle) { alignment = TextAnchor.UpperLeft, fontSize = Mathf.RoundToInt(13 * k) };
-            lobbyTitleStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(22 * k), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
-            lobbyTitleStyle.normal.textColor = new Color(0.98f, 0.86f, 0.2f);
-            lobbyCountStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(15 * k), alignment = TextAnchor.MiddleRight };
-            lobbyCountStyle.normal.textColor = new Color(0.9f, 0.91f, 0.93f);
-        }
-
-        private static GUIStyle Colored(GUIStyle from, Texture2D texture)
-        {
-            var style = new GUIStyle(from);
-            style.normal.background = texture;
-            style.hover.background = texture;
-            style.active.background = texture;
-            style.normal.textColor = Color.white;
-            style.hover.textColor = Color.white;
-            style.active.textColor = new Color(0.85f, 0.85f, 0.85f);
-            return style;
-        }
-
-        // A box with round corners and a thin rim, drawn stretched by its borders: the lobby's.
-        private static Texture2D Rounded(Color fill, Color rim)
-        {
-            const int Size = 64;
-            const float Radius = 18f;
-            const float Rim = 2f;
-            var texture = new Texture2D(Size, Size, TextureFormat.ARGB32, false) { wrapMode = TextureWrapMode.Clamp };
-            float half = Size * 0.5f;
-            for (int y = 0; y < Size; y++)
-            {
-                for (int x = 0; x < Size; x++)
-                {
-                    // How far the pixel's middle is outside the rounded rectangle (inside is below 0).
-                    float qx = Mathf.Abs(x + 0.5f - half) - (half - Radius);
-                    float qy = Mathf.Abs(y + 0.5f - half) - (half - Radius);
-                    float outside = new Vector2(Mathf.Max(qx, 0f), Mathf.Max(qy, 0f)).magnitude + Mathf.Min(Mathf.Max(qx, qy), 0f) - Radius;
-                    Color color = Color.Lerp(fill, rim, Mathf.Clamp01(outside + Rim + 0.5f));
-                    color.a *= Mathf.Clamp01(0.5f - outside);
-                    texture.SetPixel(x, y, color);
-                }
-            }
-
-            texture.Apply();
-            return texture;
-        }
-
-        private static Texture2D Solid(Color color)
-        {
-            var texture = new Texture2D(1, 1);
-            texture.SetPixel(0, 0, color);
-            texture.Apply();
-            return texture;
         }
 
         // ---- The console ----
