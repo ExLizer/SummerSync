@@ -292,6 +292,12 @@ namespace SummerSync.Core.Net
             get { return local == null ? null : local.Mods; }
         }
 
+        /// <summary>The shirts the players drew, on their way to the others; null when offline. In the loopback test, the client end.</summary>
+        public Outfits.ShirtShare Shirts
+        {
+            get { return local == null ? null : local.Shirts; }
+        }
+
         /// <summary>Datagrams the simulator dropped on purpose during the current session.</summary>
         public long SimulatedDrops
         {
@@ -401,12 +407,14 @@ namespace SummerSync.Core.Net
                 loopbackHost.Players.Update(now);
                 loopbackHost.Chat.Update(now);
                 loopbackHost.Mods.Update(now);
+                loopbackHost.Shirts.Update(now);
             }
 
             local.Players.Update(now);
             local.Chat.Update(now);
             local.Reports.Update(now);
             local.Mods.Update(now);
+            local.Shirts.Update(now);
             local.Objects.Update(now);
             local.Vehicles.Update(now);
             local.Switches.Update(now);
@@ -498,6 +506,7 @@ namespace SummerSync.Core.Net
                 Chat = new ChatReplication(session, log),
                 Reports = new ReportReplication(session, log),
                 Mods = new ModListReplication(session, log, LocalMods),
+                Shirts = new Outfits.ShirtShare(session, log),
             };
         }
 
@@ -573,6 +582,7 @@ namespace SummerSync.Core.Net
                     link.Chat.Detach();
                     link.Reports.Detach();
                     link.Mods.Detach();
+                    link.Shirts.Detach();
                     if (link.Session.StaleDatagrams > 0 || link.Session.MalformedDatagrams > 0)
                     {
                         log.Info(
@@ -707,6 +717,8 @@ namespace SummerSync.Core.Net
             public ReportReplication Reports { get; set; }
 
             public ModListReplication Mods { get; set; }
+
+            public Outfits.ShirtShare Shirts { get; set; }
         }
     }
 }

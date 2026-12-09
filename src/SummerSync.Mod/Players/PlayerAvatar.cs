@@ -1,4 +1,5 @@
 using System.Globalization;
+using SummerSync.Core.Outfits;
 using SummerSync.Core.Players;
 using SummerSync.Unity.Vehicles;
 using UnityEngine;
@@ -47,6 +48,8 @@ namespace SummerSync.Unity.Players
         private CharacterModel model;
         private int look = int.MinValue;
         private AudioSource voice;
+        private Dressed dressed;
+        private string shirtProblem;
 
         public PlayerAvatar(Transform parent, string objectName, Shader shader, Color color)
         {
@@ -183,6 +186,7 @@ namespace SummerSync.Unity.Players
         /// <summary>Looks like <paramref name="person"/> from now on, or like a capsule if it is null.</summary>
         public void SetModel(CharacterModel person, int which)
         {
+            Undress();
             if (model != null)
             {
                 model.Destroy();
@@ -198,6 +202,43 @@ namespace SummerSync.Unity.Players
                 // The hands that push hang from the head too, and have no renderer.
                 visor[i].enabled = capsule;
             }
+        }
+
+        /// <summary>
+        /// Puts on the person what the player wears over it (nothing on a capsule); only what changed is made again. Returns
+        /// why their shirt cannot be shown on this person, once each time that changes, or null.
+        /// </summary>
+        public string Wear(Outfit outfit, ShirtCanvas shirt)
+        {
+            if (model == null || !model.IsAlive)
+            {
+                return null;
+            }
+
+            if (dressed == null)
+            {
+                dressed = Dressed.On(model.Root, look);
+            }
+
+            string problem = dressed == null ? null : dressed.Apply(outfit, shirt);
+            if (problem == shirtProblem)
+            {
+                return null;
+            }
+
+            shirtProblem = problem;
+            return problem;
+        }
+
+        private void Undress()
+        {
+            if (dressed != null)
+            {
+                dressed.Remove();
+                dressed = null;
+            }
+
+            shirtProblem = null;
         }
 
         /// <summary>
@@ -316,6 +357,7 @@ namespace SummerSync.Unity.Players
 
         public void Destroy()
         {
+            Undress();
             if (root != null)
             {
                 Object.Destroy(root);

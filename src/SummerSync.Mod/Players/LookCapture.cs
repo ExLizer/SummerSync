@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using SummerSync.Core.Logging;
 using SummerSync.Core.Net;
+using SummerSync.Core.Outfits;
 using SummerSync.Core.Players;
 using UnityEngine;
 
@@ -30,9 +31,14 @@ namespace SummerSync.Unity.Players
         private Transform world;
         private double startAt = double.NaN;
         private int next;
+        private int nextPiece;
         private bool done;
         private bool changed;
+        private double piecesAgainAt = double.NaN;
+        private bool lookingAgain;
         private GameObject holder;
+
+        private const double PiecesAgainEvery = 120.0;
 
         public LookCapture(Logger log, NetworkManager manager)
         {
@@ -48,8 +54,20 @@ namespace SummerSync.Unity.Players
                 world = localPlayer;
                 startAt = localPlayer == null ? double.NaN : now + StartAfter;
                 next = 0;
+                nextPiece = 0;
                 done = false;
                 changed = false;
+                lookingAgain = false;
+            }
+
+            // A piece whose wearer comes later (the bus driver, the police) is looked for again now and then.
+            if (done && world != null && now >= piecesAgainAt && LookStore.Current != null && LookStore.Current.Accessories.Count < OutfitCatalog.Pieces.Length)
+            {
+                done = false;
+                nextPiece = 0;
+                next = Characters.All.Length;
+                piecesAgainAt = double.NaN;
+                lookingAgain = true;
             }
 
             if (done || world == null || now < startAt)
@@ -94,7 +112,36 @@ namespace SummerSync.Unity.Players
                 return;
             }
 
+            // Then the pieces players can wear, one a frame, among those not kept yet.
+            while (nextPiece < OutfitCatalog.Pieces.Length && cache.FindAccessory(nextPiece) != null)
+            {
+                nextPiece++;
+            }
+
+            if (nextPiece < OutfitCatalog.Pieces.Length)
+            {
+                int index = nextPiece++;
+                CachedLook piece = null;
+                try
+                {
+                    piece = TakePiece(index, cache);
+                }
+                catch (Exception exception)
+                {
+                    log.Warning(LogCategory.Player, "Pieces to wear: '" + OutfitCatalog.Pieces[index].Key + "' could not be taken: " + exception.Message);
+                }
+
+                if (piece != null)
+                {
+                    cache.Accessories.Add(piece);
+                    changed = true;
+                }
+
+                return;
+            }
+
             done = true;
+            piecesAgainAt = now + PiecesAgainEvery;
             if (holder != null)
             {
                 UnityEngine.Object.Destroy(holder);
@@ -211,6 +258,135 @@ namespace SummerSync.Unity.Players
             {
                 model.Destroy();
             }
+        }
+
+        // A piece of the catalog as it hangs from someone's head in this world: its objects, its meshes and where it is from
+        // the head bone. Null if this world does not have it or its meshes cannot be read.
+        private CachedLook TakePiece(int index, LookCache cache)
+        {
+            AccessoryPiece piece = OutfitCatalog.Pieces[index];
+            Transform found = null;
+            Transform from = null;
+            if (piece.Look >= 0)
+            {
+                Characters.Look look = Characters.At(piece.Look);
+                string path;
+                Transform person = look == null ? null : Characters.Find(look, out path);
+                from = person == null ? null : Below(person, "head");
+            }
+
+            for (int i = 0; i < piece.Paths.Length && found == null; i++)
+            {
+                found = from != null ? from.Find(piece.Paths[i]) : (piece.Look < 0 ? Characters.Find(piece.Paths[i]) : null);
+            }
+
+            Transform head = found;
+            while (head != null && head.name != "head")
+            {
+                head = head.parent;
+            }
+
+            if (found == null || head == null)
+            {
+                if (!lookingAgain)
+                {
+                    log.Info(LogCategory.Player, "Pieces to wear: '" + piece.Key + "' is not in this world now; it is looked for again every 2 minutes, and in other worlds.");
+                }
+
+                return null;
+            }
+
+            var bones = new List<Transform>();
+            var parents = new List<int>();
+            var index0 = new Dictionary<Transform, int>();
+            Gather(found, -1, bones, parents, index0);
+            var result = new CachedLook { Index = index, Name = piece.Key, Bones = new CachedBone[bones.Count] };
+            for (int b = 0; b < bones.Count; b++)
+            {
+                Transform bone = bones[b];
+                result.Bones[b] = new CachedBone
+                {
+                    Name = bone.name,
+                    Parent = parents[b],
+                    Position = Floats(bone.localPosition),
+                    Rotation = Floats(bone.localRotation),
+                    Scale = Floats(bone.localScale),
+                };
+            }
+
+            // The piece itself as it is from the head: the same from any person's head bone.
+            Vector3 scale = found.lossyScale;
+            Vector3 headScale = head.lossyScale;
+            result.Bones[0].Position = Floats(head.InverseTransformPoint(found.position));
+            result.Bones[0].Rotation = Floats(Quaternion.Inverse(head.rotation) * found.rotation);
+            result.Bones[0].Scale = new[] { scale.x / Mathf.Max(0.0001f, headScale.x), scale.y / Mathf.Max(0.0001f, headScale.y), scale.z / Mathf.Max(0.0001f, headScale.z) };
+
+            var materials = new List<CachedMaterial>();
+            var materialIndex = new Dictionary<Material, int>();
+            var meshes = new List<CachedMesh>();
+            int vertices = 0;
+            MeshFilter[] filters = found.GetComponentsInChildren<MeshFilter>(true);
+            for (int i = 0; i < filters.Length; i++)
+            {
+                // What the game keeps switched off below the piece (a burning tip, a spare part) is not part of it.
+                if (!filters[i].gameObject.activeSelf || filters[i].sharedMesh == null)
+                {
+                    continue;
+                }
+
+                CachedMesh mesh = Rigid(filters[i], index0, cache, materials, materialIndex);
+                if (mesh != null && mesh.Vertices.Length > 0)
+                {
+                    meshes.Add(mesh);
+                    vertices += mesh.Vertices.Length / 3;
+                }
+            }
+
+            if (meshes.Count == 0)
+            {
+                log.Warning(LogCategory.Player, "Pieces to wear: '" + piece.Key + "' has no mesh that can be read (" + filters.Length + " found); it is left out.");
+                return null;
+            }
+
+            result.Meshes = meshes.ToArray();
+            result.Materials = materials.ToArray();
+            log.Info(
+                LogCategory.Player,
+                "Pieces to wear: '" + piece.Key + "' taken from " + PathOf(found) + ": " + result.Meshes.Length + " mesh(es) of " + vertices + " vertices, "
+                + result.Materials.Length + " material(s) (" + Shaders(result.Materials) + ").");
+            return result;
+        }
+
+        private static Transform Below(Transform at, string name)
+        {
+            var queue = new Queue<Transform>();
+            queue.Enqueue(at);
+            while (queue.Count > 0)
+            {
+                Transform here = queue.Dequeue();
+                if (here.name == name && here != at)
+                {
+                    return here;
+                }
+
+                for (int i = 0; i < here.childCount; i++)
+                {
+                    queue.Enqueue(here.GetChild(i));
+                }
+            }
+
+            return null;
+        }
+
+        private static string PathOf(Transform at)
+        {
+            string path = at.name;
+            for (Transform up = at.parent; up != null; up = up.parent)
+            {
+                path = up.name + "/" + path;
+            }
+
+            return path;
         }
 
         private static void Gather(Transform at, int parent, List<Transform> bones, List<int> parents, Dictionary<Transform, int> index)

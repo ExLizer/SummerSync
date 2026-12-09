@@ -58,7 +58,11 @@ Cómo se juega
   Steam) estando en el menú principal, esperá a que llegue el mundo del host y
   apretá ENTER GAME. Jugás en el mundo del host; tu propia partida no se toca
   nunca.
-- Tu personaje: CHARACTER en el menú principal, o F7 en el juego.
+- Tu personaje: CHARACTER en el menú principal, o F7 en el juego. Su página
+  CLOTHES le pone un sombrero y anteojos de la gente del juego, y DRAW THE
+  SHIRT... deja dibujar tu propia remera, adelante y atrás (se pueden importar
+  imágenes PNG de Mods\Config\Mod Settings\SummerSync\Shirts). Los ven todos
+  en la sesión; tu dibujo se les manda a los demás.
 - Chat: apretá Y, escribí y Enter para mandárselo a todos (Esc lo cierra).
   Anda también en el menú principal, una vez conectados, y el juego no
   reacciona a lo que escribís. La tecla se cambia en las teclas del mod.
@@ -77,6 +81,7 @@ Ajustes (Mods > SummerSync)
 - Mostrar la información de la conexión (F8): un recuadro de texto con el
   estado de la sesión.
 - Importar las canciones de la carpeta Radio del juego al abrirlo.
+- No mostrar las remeras dibujadas de los demás: llevan la remera del juego.
 - Abrir la consola de MSCLoader con los avisos y errores del mod: apagado,
   salvo que lo quieras. Apagado, igual quedan en la consola cuando la abrís.
 - Invitar a un amigo, y desconectarse.
@@ -142,7 +147,7 @@ Qué se comparte entre los jugadores
 Cómo sacarlo
 ------------
 Borrá Mods\SummerSync.dll. Lo que guarda el mod (la copia del mundo del host,
-las canciones recibidas, tus ajustes) está en
+las canciones y remeras recibidas, tus ajustes, tu ropa y tu dibujo) está en
 Mods\Config\Mod Settings\SummerSync\: se puede borrar. Tu propia partida nunca
 se tocó. MSCLoader no es parte de SummerSync: se desinstala como indique
 MSCLoader.

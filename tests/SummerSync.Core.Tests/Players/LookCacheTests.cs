@@ -87,6 +87,35 @@ public class LookCacheTests
     }
 
     [Fact]
+    public void The_pieces_to_wear_read_back_and_a_cache_of_the_first_format_still_reads_without_them()
+    {
+        LookCache cache = Sample();
+        var cap = new CachedLook
+        {
+            Index = 0,
+            Name = "uncle_cap",
+            Bones = new[] { new CachedBone { Name = "GifuHat", Parent = -1, Position = new[] { -0.236f, 0.018f, 0f } }, new CachedBone { Name = "mesh", Parent = 0 } },
+            Materials = new[] { new CachedMaterial { Shader = "Legacy Shaders/Diffuse", Texture = 0 } },
+            Meshes = new[] { new CachedMesh { Bone = 1, Vertices = new[] { 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f }, Submeshes = new[] { new[] { 0, 1, 2 } }, Materials = new[] { 0 } } },
+        };
+        cache.Accessories.Add(cap);
+
+        LookCache read = LookCache.Read(cache.Write());
+        CachedLook piece = read.FindAccessory(0)!;
+        Assert.Equal("uncle_cap", piece.Name);
+        Assert.Equal(-0.236f, piece.Bones[0].Position[0]);
+        Assert.Null(read.FindAccessory(1));
+        Assert.NotNull(read.Find(0));
+
+        // Format 1 is format 2 without the count of pieces at the end.
+        byte[] old = Sample().Write();
+        old[7] = 1;
+        LookCache first = LookCache.Read(old.Take(old.Length - 4).ToArray());
+        Assert.Empty(first.Accessories);
+        Assert.Equal("Kale", first.Find(0)!.Name);
+    }
+
+    [Fact]
     public void Something_else_is_not_read_as_a_cache()
     {
         Assert.Throws<FormatException>(() => LookCache.Read(new byte[] { 1, 2, 3 }));

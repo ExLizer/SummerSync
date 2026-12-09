@@ -55,7 +55,11 @@ Playing
   while you are in the main menu, wait until the host's world has arrived and
   press ENTER GAME. You play in the host's world; your own save is never
   touched.
-- Your character: CHARACTER in the main menu, or F7 in the game.
+- Your character: CHARACTER in the main menu, or F7 in the game. Its CLOTHES
+  page puts a hat and glasses worn by the game's people on your character,
+  and DRAW THE SHIRT... lets you draw your own shirt, front and back (PNG
+  pictures in Mods\Config\Mod Settings\SummerSync\Shirts can be imported).
+  Everyone in the session sees them; your drawing is sent to the others.
 - Chat: press Y, type, and Enter to send it to everyone (Esc closes it). It
   works in the main menu too, once you are connected, and the game does not
   react to what you type. The key can be changed in the mod's keys.
@@ -72,6 +76,7 @@ Settings (Mods > SummerSync)
 - Language: English or Spanish.
 - Show connection info (F8): a small text box with the state of the session.
 - Import the songs of the game's Radio folder when the game opens.
+- Do not show the other players' drawn shirts: they wear the game's shirt.
 - Open MSCLoader's console on the mod's warnings and errors: off unless you
   want it. With it off they are still in the console when you open it.
 - Invite a friend, and Disconnect.
@@ -136,6 +141,7 @@ What is shared between players
 Uninstall
 ---------
 Delete Mods\SummerSync.dll. What the mod keeps (the copy of the host's world,
-the received songs, your settings) is in Mods\Config\Mod Settings\SummerSync\:
-it can be deleted. Your own save was never touched. MSCLoader is not part of
-SummerSync: uninstall it the way MSCLoader says.
+the received songs and shirts, your settings, clothes and drawing) is in
+Mods\Config\Mod Settings\SummerSync\: it can be deleted. Your own save was
+never touched. MSCLoader is not part of SummerSync: uninstall it the way
+MSCLoader says.

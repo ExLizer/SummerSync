@@ -69,6 +69,9 @@ namespace SummerSync.Unity.Players
         /// <summary>Who looks like whom. Set by the driver; without it everyone is a capsule.</summary>
         public LookSync Looks { get; set; }
 
+        /// <summary>What each player wears over their person; null to show only the person.</summary>
+        public OutfitSync Outfits { get; set; }
+
         /// <summary>The NPCs a player can ride (the bus). Set by the driver; without it a rider is shown nowhere.</summary>
         public World.NpcSync Npcs { get; set; }
 
@@ -237,6 +240,16 @@ namespace SummerSync.Unity.Players
 
                 PlayerAvatar avatar = AvatarFor(remote);
                 Dress(avatar, remote, echo);
+                if (Outfits != null)
+                {
+                    // The echo of the loopback test wears what this player wears.
+                    byte whose = echo && manager.Session != null ? manager.Session.LocalPlayerId : remote.Id;
+                    string problem = avatar.Wear(Outfits.OutfitOf(whose), Outfits.ShirtOf(whose));
+                    if (problem != null)
+                    {
+                        log.Info(LogCategory.Player, "Player " + remote.Id + "'s drawn shirt is not shown on their person: " + problem + ".");
+                    }
+                }
                 // In a vehicle the view is told relative to it: what the world adds is where the vehicle faces.
                 float seatYaw = shown.Parent != 0 ? Mathf.Repeat(shown.Yaw - viewInVehicle, 360f) : float.NaN;
                 Cockpit cockpit = shown.Driving && shown.Parent != 0 && shown.Parent < PlayerPose.NpcParentBase ? vehicles.CockpitOf(shown.Parent) : null;

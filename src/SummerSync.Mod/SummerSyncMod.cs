@@ -73,6 +73,12 @@ namespace SummerSync.Unity
                 false,
                 null,
                 true));
+            ModRuntime.UseHideShirtsSetting(Settings.AddCheckBox(
+                "hideOthersShirts",
+                "Do not show the other players' drawn shirts / No mostrar las remeras dibujadas de los demás",
+                false,
+                null,
+                true));
             toggleOverlay = Keybind.Add("toggleOverlay", Edition.Developer ? "Toggle debug overlay" : "Toggle connection info", KeyCode.F8);
             ModRuntime.ChatKey = Keybind.Add("chat", "Chat: write a line (Enter sends, Esc closes)", Players.ChatBox.DefaultKey);
             ModRuntime.ReportKey = Keybind.Add("report", "Report a bug (also in the Esc menu)", Reports.ReportWindow.DefaultKey);

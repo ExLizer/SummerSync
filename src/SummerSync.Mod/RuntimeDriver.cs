@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using SummerSync.Core.Logging;
+using SummerSync.Core.Outfits;
+using SummerSync.Core.Players;
 using SummerSync.Core.World;
 using SummerSync.Unity.Menu;
 using SummerSync.Unity.Objects;
@@ -148,6 +150,7 @@ namespace SummerSync.Unity
         private bool deathsFailed;
         private bool dentsFailed;
         private LookSync looks;
+        private OutfitSync outfits;
         private LookCapture lookCapture;
         private MenuLobby lobby;
         private bool lobbyFailed;
@@ -338,6 +341,347 @@ namespace SummerSync.Unity
             }
 
             return "No character called '" + which + "'. 'ss look' opens the window.";
+        }
+
+        /// <summary>"ss outfit": what the local player wears on the head and the face. See <see cref="OutfitSync"/>.</summary>
+        public static string Outfit(string[] args)
+        {
+            // Unity's null check is also true for an object that has been destroyed.
+            if (current == null || current.outfits == null)
+            {
+                return "The mod is not running yet.";
+            }
+
+            try
+            {
+                return current.OutfitCommand(args);
+            }
+            catch (Exception exception)
+            {
+                ModRuntime.Log.Error(LogCategory.Player, "'ss outfit' failed. " + exception);
+                return "'ss outfit' failed: " + exception.Message;
+            }
+        }
+
+        /// <summary>"ss shirt": the local player's drawn shirt. See <see cref="ShirtPainter"/>.</summary>
+        public static string Shirt(string[] args)
+        {
+            // Unity's null check is also true for an object that has been destroyed.
+            if (current == null || current.outfits == null)
+            {
+                return "The mod is not running yet.";
+            }
+
+            try
+            {
+                return current.ShirtCommand(args);
+            }
+            catch (Exception exception)
+            {
+                ModRuntime.Log.Error(LogCategory.Player, "'ss shirt' failed. " + exception);
+                return "'ss shirt' failed: " + exception.Message;
+            }
+        }
+
+        private string OutfitCommand(string[] args)
+        {
+            if (args.Length == 0)
+            {
+                return outfits.Describe();
+            }
+
+            string verb = args[0].ToLowerInvariant();
+            if (verb == "list")
+            {
+                var text = new System.Text.StringBuilder();
+                LookCache cache = LookStore.Current;
+                for (int slot = 0; slot < 2; slot++)
+                {
+                    var kind = (Core.Outfits.OutfitSlot)slot;
+                    text.Append(slot == 0 ? "Head:" : " Face:");
+                    int[] choices = Core.Outfits.OutfitCatalog.Choices(kind);
+                    for (int i = 0; i < choices.Length; i++)
+                    {
+                        int choice = choices[i];
+                        bool kept = choice < Core.Outfits.Outfit.FirstPiece || (cache != null && cache.FindAccessory(choice - Core.Outfits.Outfit.FirstPiece) != null);
+                        text.Append(i < 2 ? " " : " " + (i - 1) + "=").Append(Core.Outfits.OutfitCatalog.Key(choice)).Append(kept ? string.Empty : " (not kept yet)").Append(i + 1 < choices.Length ? "," : ".");
+                    }
+                }
+
+                return text.ToString();
+            }
+
+            if (verb == "open")
+            {
+                return picker.OpenClothes(players.LocalPlayer, false) ? "Clothes page open." : "There is no game world or main menu yet.";
+            }
+
+            if (verb == "close")
+            {
+                picker.Close(false);
+                return "The character window is closed, nothing chosen.";
+            }
+
+            if ((verb == "head" || verb == "face" || verb == "cabeza" || verb == "cara") && args.Length >= 2)
+            {
+                Core.Outfits.OutfitSlot slot = verb == "head" || verb == "cabeza" ? Core.Outfits.OutfitSlot.Head : Core.Outfits.OutfitSlot.Face;
+                int choice = Core.Outfits.OutfitCatalog.Parse(args[1], slot);
+                if (choice < 0)
+                {
+                    return "Nothing called '" + args[1] + "' for the " + (slot == Core.Outfits.OutfitSlot.Head ? "head" : "face") + ". 'ss outfit list' lists them.";
+                }
+
+                outfits.Choose(outfits.Mine.With(slot, choice));
+                LookCache cache = LookStore.Current;
+                bool kept = choice < Core.Outfits.Outfit.FirstPiece || (cache != null && cache.FindAccessory(choice - Core.Outfits.Outfit.FirstPiece) != null);
+                return "You wear " + outfits.Mine + (kept ? "." : ". That piece is not kept on this machine yet: it shows here once a world with it was entered; the others see it if they have it.");
+            }
+
+            return "Usage";
+        }
+
+        private string ShirtCommand(string[] args)
+        {
+            if (args.Length == 0)
+            {
+                return outfits.Describe();
+            }
+
+            string verb = args[0].ToLowerInvariant();
+            ShirtPainter painter = picker.Painter;
+            switch (verb)
+            {
+                case "draw":
+                case "open":
+                    return picker.OpenClothes(players.LocalPlayer, true) ? "The shirt window is open." : "There is no game world or main menu yet.";
+                case "close":
+                    painter.Close();
+                    return "The shirt window is closed; what was not saved is gone.";
+                case "dump":
+                    return Edition.Developer ? DumpShirt() : "Usage";
+                case "on":
+                case "off":
+                    if (outfits.MyShirt == null && verb == "on")
+                    {
+                        return "There is no drawn shirt yet: 'ss shirt draw' or 'ss shirt demo'.";
+                    }
+
+                    outfits.Wear(verb == "on");
+                    return outfits.Describe();
+                case "hide":
+                    if (args.Length < 2 || (args[1] != "on" && args[1] != "off"))
+                    {
+                        return "Usage";
+                    }
+
+                    ModRuntime.HideOthersShirts = args[1] == "on";
+                    outfits.HideOthers = ModRuntime.HideOthersShirts;
+                    return outfits.Describe();
+                case "save":
+                    if (!painter.IsOpen)
+                    {
+                        return "Outside the window every change is kept at once. " + outfits.Describe();
+                    }
+
+                    painter.Save();
+                    return outfits.Describe();
+            }
+
+            // The rest draw: on the window's drawing while it is open (kept with its Save), or on a copy kept at once.
+            bool window = painter.IsOpen;
+            ShirtCanvas canvas = window ? painter.Canvas : (outfits.MyShirt != null ? outfits.MyShirt.Clone() : new ShirtCanvas());
+            string done = Draw(canvas, verb, args);
+            if (done == null)
+            {
+                return "Usage";
+            }
+
+            if (!window)
+            {
+                outfits.SetShirt(canvas, true);
+            }
+
+            return done + (window ? " (on the window's drawing, not saved yet)." : " Kept and worn.");
+        }
+
+        // A test aid: the shirt texture of the character window's person, as read back and as worn, to PNG files.
+        private string DumpShirt()
+        {
+            Wardrobe shown = picker.Wardrobe;
+            ShirtMap map = shown.ShirtMap;
+            if (!picker.IsOpen || map == null || shown.ShirtOriginal == null || ModRuntime.SettingsFolder == null)
+            {
+                return "Open the clothes page with a drawn shirt worn first ('ss outfit open').";
+            }
+
+            string written = string.Empty;
+            Color32[][] both = { shown.ShirtOriginal, shown.ShirtComposed };
+            string[] names = { "shirt-original.png", "shirt-worn.png" };
+            for (int i = 0; i < both.Length; i++)
+            {
+                if (both[i] == null)
+                {
+                    continue;
+                }
+
+                var texture = new Texture2D(map.TextureWidth, map.TextureHeight, TextureFormat.RGBA32, false);
+                try
+                {
+                    texture.SetPixels32(both[i]);
+                    texture.Apply();
+                    string path = System.IO.Path.Combine(ModRuntime.SettingsFolder, names[i]);
+                    System.IO.File.WriteAllBytes(path, texture.EncodeToPNG());
+                    written += " " + path;
+                }
+                finally
+                {
+                    Destroy(texture);
+                }
+            }
+
+            return "Written:" + written;
+        }
+
+        private static string Draw(ShirtCanvas canvas, string verb, string[] args)
+        {
+            int size = canvas.Size;
+            switch (verb)
+            {
+                case "undo":
+                    return canvas.Undo() ? "Undone." : "Nothing to undo.";
+                case "redo":
+                    return canvas.Redo() ? "Redone." : "Nothing to redo.";
+                case "clear":
+                    string which = args.Length > 1 ? args[1].ToLowerInvariant() : "all";
+                    if (which == "all")
+                    {
+                        canvas.ClearAll();
+                        return "Both sides cleared.";
+                    }
+
+                    int cleared = SideOf(which);
+                    if (cleared < 0)
+                    {
+                        return null;
+                    }
+
+                    canvas.Clear(cleared);
+                    return "The " + which + " cleared.";
+                case "demo":
+                    // Front: a dark blue shirt, a red stripe across the chest's top, a yellow disc in the middle. Back: green with a white 7.
+                    canvas.ClearAll();
+                    canvas.Fill(ShirtCanvas.Front, 0, 0, ShirtCanvas.Rgba(25, 40, 120, 255));
+                    canvas.BeginStroke(ShirtCanvas.Front);
+                    canvas.Stroke(ShirtCanvas.Front, 0f, size * 0.2f, size, size * 0.2f, size * 0.05f, ShirtCanvas.Rgba(220, 30, 30, 255));
+                    canvas.Dab(ShirtCanvas.Front, size * 0.5f, size * 0.5f, size * 0.18f, ShirtCanvas.Rgba(255, 220, 0, 255));
+                    canvas.Fill(ShirtCanvas.Back, 0, 0, ShirtCanvas.Rgba(30, 140, 50, 255));
+                    canvas.BeginStroke(ShirtCanvas.Back);
+                    canvas.Stroke(ShirtCanvas.Back, size * 0.3f, size * 0.25f, size * 0.7f, size * 0.25f, size * 0.05f, ShirtCanvas.Rgba(255, 255, 255, 255));
+                    canvas.Stroke(ShirtCanvas.Back, size * 0.7f, size * 0.25f, size * 0.42f, size * 0.8f, size * 0.05f, ShirtCanvas.Rgba(255, 255, 255, 255));
+                    return "A test drawing on both sides.";
+                case "import":
+                    if (args.Length < 2)
+                    {
+                        return null;
+                    }
+
+                    int importSide = args.Length > 2 ? SideOf(args[2].ToLowerInvariant()) : ShirtCanvas.Front;
+                    if (importSide < 0)
+                    {
+                        return null;
+                    }
+
+                    string path = args[1];
+                    if (!System.IO.Path.IsPathRooted(path) && current.outfits.ImportFolder != null)
+                    {
+                        path = System.IO.Path.Combine(current.outfits.ImportFolder, path);
+                    }
+
+                    return ShirtPainter.ImportInto(canvas, path, importSide, ModRuntime.Log);
+            }
+
+            int side = args.Length > 1 ? SideOf(args[1].ToLowerInvariant()) : -1;
+            float[] n = Numbers(args, 2, verb == "line" ? 5 : verb == "dab" ? 3 : verb == "fill" ? 2 : 0);
+            uint color;
+            if (side < 0 || n == null || !ColorOf(args[args.Length - 1], out color))
+            {
+                return null;
+            }
+
+            switch (verb)
+            {
+                case "dab":
+                    canvas.BeginStroke(side);
+                    canvas.Dab(side, n[0], n[1], n[2] * 0.5f, color);
+                    return "A dab drawn.";
+                case "line":
+                    canvas.BeginStroke(side);
+                    canvas.Stroke(side, n[0], n[1], n[2], n[3], n[4] * 0.5f, color);
+                    return "A line drawn.";
+                case "fill":
+                    return canvas.Fill(side, (int)n[0], (int)n[1], color) + " pixel(s) filled.";
+                default:
+                    return null;
+            }
+        }
+
+        private static int SideOf(string word)
+        {
+            return word == "front" || word == "f" || word == "adelante" ? ShirtCanvas.Front : word == "back" || word == "b" || word == "atras" || word == "atrás" ? ShirtCanvas.Back : -1;
+        }
+
+        // That many numbers from that place of the arguments, followed by one more argument (the colour); null otherwise.
+        private static float[] Numbers(string[] args, int from, int count)
+        {
+            if (count == 0 || args.Length != from + count + 1)
+            {
+                return null;
+            }
+
+            var numbers = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                if (!float.TryParse(args[from + i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out numbers[i]))
+                {
+                    return null;
+                }
+            }
+
+            return numbers;
+        }
+
+        private static bool ColorOf(string word, out uint color)
+        {
+            color = 0;
+            word = word.Trim().ToLowerInvariant();
+            switch (word)
+            {
+                case "clear":
+                case "none":
+                case "transparent":
+                    return true;
+                case "black": color = ShirtCanvas.Rgba(0, 0, 0, 255); return true;
+                case "white": color = ShirtCanvas.Rgba(255, 255, 255, 255); return true;
+                case "red": color = ShirtCanvas.Rgba(220, 30, 30, 255); return true;
+                case "green": color = ShirtCanvas.Rgba(40, 170, 50, 255); return true;
+                case "blue": color = ShirtCanvas.Rgba(30, 70, 210, 255); return true;
+                case "yellow": color = ShirtCanvas.Rgba(255, 220, 0, 255); return true;
+                case "orange": color = ShirtCanvas.Rgba(255, 130, 20, 255); return true;
+                case "purple": color = ShirtCanvas.Rgba(110, 40, 160, 255); return true;
+                case "pink": color = ShirtCanvas.Rgba(255, 170, 200, 255); return true;
+                case "gray":
+                case "grey": color = ShirtCanvas.Rgba(128, 128, 128, 255); return true;
+            }
+
+            word = word.TrimStart('#');
+            uint value;
+            if (word.Length != 6 || !uint.TryParse(word, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out value))
+            {
+                return false;
+            }
+
+            color = ShirtCanvas.Rgba((byte)(value >> 16), (byte)(value >> 8), (byte)value, 255);
+            return true;
         }
 
         /// <summary>The "ss weather" console command. See <see cref="WorldSync.TestWeather"/>.</summary>
@@ -730,12 +1074,16 @@ namespace SummerSync.Unity
             vehicles = new VehiclePresenter(ModRuntime.Log, ModRuntime.Network.Manager);
             players = new PlayerPresenter(ModRuntime.Log, ModRuntime.Network.Manager, transform, vehicles);
             looks = new LookSync(ModRuntime.Log, ModRuntime.Network.Manager, ModRuntime.SettingsFolder);
-            picker = new CharacterPicker(ModRuntime.Log, looks);
+            outfits = new OutfitSync(ModRuntime.Log, ModRuntime.Network.Manager, ModRuntime.SettingsFolder);
+            outfits.HideOthers = ModRuntime.HideOthersShirts;
+            picker = new CharacterPicker(ModRuntime.Log, looks, outfits);
             chat = new ChatBox(ModRuntime.Log, ModRuntime.Network.Manager);
             ChatBox.ReportCommand = text => Report(text);
             players.Looks = looks;
+            players.Outfits = outfits;
             lookCapture = new LookCapture(ModRuntime.Log, ModRuntime.Network.Manager);
             lobby = new MenuLobby(ModRuntime.Log, ModRuntime.Network.Manager, looks);
+            lobby.Outfits = outfits;
             column = new MenuColumn(ModRuntime.Log);
             worldWindow = new WorldWindow(ModRuntime.Log, ModRuntime.Network);
             photo = new WorldPhoto(ModRuntime.Log);
@@ -1397,6 +1745,8 @@ namespace SummerSync.Unity
                 try
                 {
                     looks.LateUpdate(localPlayer, HostWorld.InMenu);
+                    outfits.HideOthers = ModRuntime.HideOthersShirts;
+                    outfits.LateUpdate(HostWorld.InMenu, localPlayer != null);
 
                     // The first time in a world with others, the window opens by itself for whoever never chose.
                     bool together = localPlayer != null && ModRuntime.Network.Manager.Session != null && ModRuntime.Network.Manager.Session.State == Core.Net.SessionState.Connected;

@@ -31,6 +31,10 @@ namespace SummerSync.Unity.Net
 
         private const string LookUsage = "ss look [n|name|capsule]   The character the others see you as: without more, opens the window (F7 too); a number from 1, a name, or 'capsule'";
 
+        private const string OutfitUsage = "ss outfit [list|open|close|head <n|key|own|none>|face <n|key|own|none>]   What you wear on the head and the face over your character (the Clothes page of the character window): without more, what everyone wears; 'list' the pieces with their numbers; 'close' closes the window without choosing";
+
+        private const string ShirtUsage = "ss shirt [draw|close|on|off|undo|redo|save|demo|clear [front|back|all]|dab <side> <x> <y> <size> <colour>|line <side> <x0> <y0> <x1> <y1> <size> <colour>|fill <side> <x> <y> <colour>|import <file.png> [front|back]|hide on|off]   Your drawn shirt: without more, how it stands; 'draw' opens the window and 'close' closes it without saving; 'on'/'off' wear it or not; the rest draw on it (the window's drawing while it is open, saved at once otherwise). Sides: front, back; colours: #rrggbb, a name or 'clear'; pixels 0 to 255 from the top left. Test aid of the development edition: 'dump' writes the shirt texture of the character window's person, as read and as worn, to PNG files";
+
         private const string CarUsage = "ss car   How this game has the vehicle you drive, ride or stand next to: what holds it, its wheels, what is inside it. Also written to the log";
 
         private const string DoorsUsage = "ss doors   Test aid: writes the shared list of doors and switches, with their states, to switches.txt in the mod's settings folder";
@@ -99,6 +103,13 @@ namespace SummerSync.Unity.Net
             }
         }
 
+        private static string[] Rest(string[] args)
+        {
+            var rest = new string[System.Math.Max(0, args.Length - 1)];
+            System.Array.Copy(args, 1, rest, 0, rest.Length);
+            return rest;
+        }
+
         public override string Help => "SummerSync network test: ss status, ss loopback, ss host... 'ss help' lists everything.";
 
         public override void Run(string[] args)
@@ -161,6 +172,20 @@ namespace SummerSync.Unity.Net
                 || string.Equals(args[0], "le\u00f1a", System.StringComparison.OrdinalIgnoreCase)))
             {
                 ModConsole.Print(Prefix + RuntimeDriver.SpawnFirewood(args.Length > 1 ? args[1] : null));
+                return;
+            }
+
+            if (args.Length > 0 && (string.Equals(args[0], "outfit", System.StringComparison.OrdinalIgnoreCase) || string.Equals(args[0], "ropa", System.StringComparison.OrdinalIgnoreCase)))
+            {
+                string said = RuntimeDriver.Outfit(Rest(args));
+                ModConsole.Print(Prefix + (said.StartsWith("Usage", System.StringComparison.Ordinal) ? OutfitUsage : said));
+                return;
+            }
+
+            if (args.Length > 0 && (string.Equals(args[0], "shirt", System.StringComparison.OrdinalIgnoreCase) || string.Equals(args[0], "remera", System.StringComparison.OrdinalIgnoreCase)))
+            {
+                string said = RuntimeDriver.Shirt(Rest(args));
+                ModConsole.Print(Prefix + (said.StartsWith("Usage", System.StringComparison.Ordinal) ? ShirtUsage : said));
                 return;
             }
 
@@ -351,6 +376,8 @@ namespace SummerSync.Unity.Net
                     ModConsole.Print(TravelUsage);
                     ModConsole.Print(WoodUsage);
                     ModConsole.Print(LookUsage);
+                    ModConsole.Print(OutfitUsage);
+                    ModConsole.Print(ShirtUsage);
                     ModConsole.Print(ChatUsage);
                     ModConsole.Print(ModsUsage);
                     ModConsole.Print(World.Optimizer.Usage);

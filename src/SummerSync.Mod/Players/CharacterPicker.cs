@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using HutongGames.PlayMaker;
 using SummerSync.Core.Logging;
+using SummerSync.Core.Outfits;
 using SummerSync.Core.Players;
 using SummerSync.Core.Ui;
 using SummerSync.Unity.Ui;
@@ -15,7 +16,10 @@ namespace SummerSync.Unity.Players
     /// time the player is in the game world in a session, with F7 at any time, and in the main menu with CHARACTER in the
     /// menu's column (there, the player's figure in a lobby changes as the choice moves).
     ///
-    /// Its second page tunes how the people move and where their heads look (<see cref="CharacterTuning"/>): the
+    /// Its second page dresses the person: a piece of the catalog on the head and on the face (<see cref="OutfitCatalog"/>),
+    /// and the shirt the player draws (<see cref="ShirtPainter"/>), seen on the turning person as they are chosen.
+    ///
+    /// Its third page tunes how the people move and where their heads look (<see cref="CharacterTuning"/>): the
     /// person in the picture does what is chosen (crouch, run, lie down...) while the values are moved, and the
     /// head of each person can be set straight.
     ///
@@ -42,10 +46,17 @@ namespace SummerSync.Unity.Players
 
         private readonly Logger log;
         private readonly LookSync looks;
+        private readonly OutfitSync outfits;
         private readonly Wardrobe wardrobe = new Wardrobe();
+        private readonly ShirtPainter painter;
         private bool menuMode;
         private readonly UiText titleText = new UiText();
         private readonly UiText[] tabTexts = { new UiText(), new UiText() };
+        private readonly UiText[] allTabTexts = { new UiText(), new UiText(), new UiText() };
+        private readonly int[] firstRow = new int[2];
+        private bool dressing;
+        private Outfit editing;
+        private bool editingWear;
         private readonly string[] valueTexts = new string[16];
         private readonly float[] valueShown = new float[16];
         private bool open;
@@ -71,10 +82,48 @@ namespace SummerSync.Unity.Players
         private int countIndex = -1;
         private bool countMissing;
         private bool countSpanish;
-        public CharacterPicker(Logger log, LookSync looks)
+        public CharacterPicker(Logger log, LookSync looks, OutfitSync outfits)
         {
             this.log = log;
             this.looks = looks;
+            this.outfits = outfits;
+            painter = new ShirtPainter(log, outfits, wardrobe);
+        }
+
+        /// <summary>The window where the shirt is drawn, open over this one; null-safe to ask while closed.</summary>
+        public ShirtPainter Painter
+        {
+            get { return painter; }
+        }
+
+        /// <summary>The page's turning person (and what it wears).</summary>
+        public Wardrobe Wardrobe
+        {
+            get { return wardrobe; }
+        }
+
+        /// <summary>What the clothes page has chosen so far (kept on "Choose").</summary>
+        public Outfit Editing
+        {
+            get { return editing; }
+        }
+
+        /// <summary>Opens the window on its clothes page; with <paramref name="draw"/>, the shirt window over it too.</summary>
+        public bool OpenClothes(Transform localPlayer, bool draw)
+        {
+            if (!Open(localPlayer))
+            {
+                return false;
+            }
+
+            dressing = true;
+            tuning = false;
+            if (draw)
+            {
+                painter.Open();
+            }
+
+            return true;
         }
 
         public bool IsOpen
@@ -105,7 +154,11 @@ namespace SummerSync.Unity.Players
             status = null;
             defaulted = false;
             tuning = false;
+            dressing = false;
+            editing = outfits.Mine;
+            editingWear = outfits.WearsShirt;
             wardrobe.Begin(looks.HasChosen ? looks.Mine : 0);
+            Dress();
             if (!menuMode)
             {
                 layer = FreeLayer();
@@ -127,12 +180,21 @@ namespace SummerSync.Unity.Players
             }
 
             open = false;
+            painter.Close();
             if (choose)
             {
                 looks.Choose(wardrobe.Selected);
+                if (!editing.Equals(outfits.Mine))
+                {
+                    outfits.Choose(editing);
+                }
+
+                outfits.Wear(editingWear);
             }
 
             looks.Previewing = null;
+            outfits.Previewing = null;
+            outfits.PreviewingWear = null;
             wardrobe.End();
 
             if (preview != null)
@@ -173,8 +235,16 @@ namespace SummerSync.Unity.Players
                 return;
             }
 
-            // Only the arrows: A and D still walk the player, whose movement is not held.
-            if (Input.GetKeyDown(KeyCode.LeftArrow))
+            if (painter.IsOpen)
+            {
+                // While drawing, the keys are the drawing's; Esc goes back to the clothes.
+                painter.LateUpdate();
+                if (Input.GetKeyDown(KeyCode.Escape))
+                {
+                    painter.Escape();
+                }
+            }
+            else if (Input.GetKeyDown(KeyCode.LeftArrow))
             {
                 Step(-1);
             }
@@ -182,11 +252,11 @@ namespace SummerSync.Unity.Players
             {
                 Step(1);
             }
-            else if (!tuning && Input.GetKeyDown(KeyCode.UpArrow))
+            else if (!tuning && !dressing && Input.GetKeyDown(KeyCode.UpArrow))
             {
                 Step(-Wardrobe.Columns);
             }
-            else if (!tuning && Input.GetKeyDown(KeyCode.DownArrow))
+            else if (!tuning && !dressing && Input.GetKeyDown(KeyCode.DownArrow))
             {
                 Step(Wardrobe.Columns);
             }
@@ -201,6 +271,7 @@ namespace SummerSync.Unity.Players
                 return;
             }
 
+            Dress();
             wardrobe.Update(Time.deltaTime);
             if (index != wardrobe.Selected && wardrobe.Selected >= 0)
             {
@@ -215,6 +286,8 @@ namespace SummerSync.Unity.Players
             if (menuMode)
             {
                 looks.Previewing = wardrobe.Selected;
+                outfits.Previewing = editing;
+                outfits.PreviewingWear = editingWear;
                 return;
             }
 
@@ -257,10 +330,19 @@ namespace SummerSync.Unity.Players
                 return;
             }
 
+            if (painter.IsOpen)
+            {
+                float paintWidth = Mathf.Min(Screen.width - Ui.Ui.U(40f), Ui.Ui.U(1280f));
+                float paintHeight = Mathf.Min(Screen.height - Ui.Ui.U(40f), Ui.Ui.U(860f));
+                painter.OnGUI(new Rect(Mathf.Round((Screen.width - paintWidth) * 0.5f), Mathf.Round((Screen.height - paintHeight) * 0.5f), paintWidth, paintHeight));
+                Block();
+                return;
+            }
+
             float width = Mathf.Min(Screen.width - Ui.Ui.U(40f), Ui.Ui.U(tuning ? 1040f : 1100f));
             float height = Mathf.Min(Screen.height - Ui.Ui.U(40f), Ui.Ui.U(tuning ? 820f : 760f));
             var window = new Rect(Mathf.Round((Screen.width - width) * 0.5f), Mathf.Round((Screen.height - height) * 0.5f), width, height);
-            titleText.Set(tuning ? Texts.Pick("Adjust how they move", "Ajustar cómo se mueven") : Texts.Pick("Change character", "Cambiar personaje"));
+            titleText.Set(tuning ? Texts.Pick("Adjust how they move", "Ajustar cómo se mueven") : dressing ? Texts.Pick("Clothes", "Ropa") : Texts.Pick("Change character", "Cambiar personaje"));
             Rect body = Ui.Ui.Window(window, titleText);
             float control = Ui.Ui.RowOf(UiRole.Button);
             float line = Ui.Ui.RowOf(UiRole.Heading);
@@ -269,25 +351,39 @@ namespace SummerSync.Unity.Players
             float y = body.y;
 
             // The page that tunes how the people move is the developers' (Edition).
-            if (!menuMode && Edition.Developer)
+            bool adjust = !menuMode && Edition.Developer;
+            UiText[] tabs = adjust ? allTabTexts : tabTexts;
+            tabs[0].Set(Texts.Pick("Character", "Personaje"));
+            tabs[1].Set(Texts.Pick("Clothes", "Ropa"));
+            if (adjust)
             {
-                tabTexts[0].Set(Texts.Pick("Character", "Personaje"));
-                tabTexts[1].Set(Texts.Pick("Adjust", "Ajustar"));
-                int page = Ui.Ui.Tabs(new Rect(body.x, y, Ui.Ui.U(360f), control), tabTexts, tuning ? 1 : 0);
-                if ((page == 1) != tuning)
-                {
-                    tuning = page == 1;
-                    status = null;
-                    defaulted = false;
-                }
-
-                y += control + gap;
+                tabs[2].Set(Texts.Pick("Adjust", "Ajustar"));
             }
+
+            int was = tuning ? 2 : dressing ? 1 : 0;
+            int page = Ui.Ui.Tabs(new Rect(body.x, y, Ui.Ui.U(adjust ? 540f : 360f), control), tabs, was);
+            if (page != was)
+            {
+                tuning = page == 2;
+                dressing = page == 1;
+                status = null;
+                defaulted = false;
+            }
+
+            y += control + gap;
 
             float footY = body.yMax - control;
             if (!tuning)
             {
-                wardrobe.Draw(new Rect(body.x, y, body.width, footY - gap - y));
+                if (dressing)
+                {
+                    DrawClothes(new Rect(body.x, y, body.width, footY - gap - y));
+                }
+                else
+                {
+                    wardrobe.Draw(new Rect(body.x, y, body.width, footY - gap - y));
+                }
+
                 float buttonWidth = Ui.Ui.U(220f);
                 var cancel = new Rect(body.xMax - buttonWidth, footY, buttonWidth, control);
                 var choose = new Rect(cancel.x - gap - buttonWidth, footY, buttonWidth, control);
@@ -517,6 +613,112 @@ namespace SummerSync.Unity.Players
         private void Step(int by)
         {
             wardrobe.Step(by);
+        }
+
+        // What the turning person wears: the clothes chosen on the page, and the drawing while it is drawn.
+        private void Dress()
+        {
+            wardrobe.Outfit = editing;
+            if (!painter.IsOpen)
+            {
+                wardrobe.Shirt = editingWear ? outfits.MyShirt : null;
+            }
+        }
+
+        // The clothes page: the person turning on the left; on the right a list for the head and one for the face, and the shirt.
+        private void DrawClothes(Rect area)
+        {
+            float gap = Ui.Ui.U(20f);
+            float control = Ui.Ui.RowOf(UiRole.Button);
+            float heading = Ui.Ui.RowOf(UiRole.Heading);
+            float row = Ui.Ui.RowOf(UiRole.Body);
+            float side = Mathf.Round(Mathf.Min(area.height - heading - Ui.Ui.U(60f), area.width * 0.4f));
+            var frame = new Rect(area.x, area.y, side, side);
+            wardrobe.DrawPicture(frame);
+            Characters.Look look = Characters.At(wardrobe.Selected);
+            Ui.Ui.Label(new Rect(frame.x, frame.yMax + Ui.Ui.U(6f), side, heading), Ui.Ui.Of(look == null ? Texts.Pick("Capsule", "Cápsula") : look.Shown), UiFace.Caps, UiRole.Heading, UiColors.Yellow, TextAnchor.MiddleCenter, true);
+            string note = look == null
+                ? Texts.Pick("A capsule wears nothing: choose a person on the first page.", "Una cápsula no lleva nada: elegí una persona en la primera página.")
+                : wardrobe.ShirtProblem != null
+                    ? Texts.Pick("This person's clothes cannot take a drawing.", "La ropa de esta persona no admite un dibujo.")
+                    : null;
+            if (note != null)
+            {
+                Ui.Ui.Paragraph(new Rect(frame.x, frame.yMax + Ui.Ui.U(6f) + heading, side, area.yMax - frame.yMax - heading), Ui.Ui.Of(note), UiFace.Body, Ui.Ui.Px(UiRole.Small), UiColors.Warning, TextAnchor.UpperCenter);
+            }
+
+            float right = frame.xMax + gap;
+            float width = area.xMax - right;
+            float column = Mathf.Floor((width - gap) * 0.5f);
+            float listTop = area.y + heading;
+            float shirtHeight = (2f * control) + (3f * Ui.Ui.U(8f)) + heading;
+            float listHeight = area.yMax - listTop - shirtHeight - Ui.Ui.U(8f);
+            for (int slot = 0; slot < 2; slot++)
+            {
+                var slotKind = (OutfitSlot)slot;
+                float x = right + (slot * (column + gap));
+                Ui.Ui.Label(new Rect(x, area.y, column, heading), Ui.Ui.Of(slotKind == OutfitSlot.Head ? Texts.Pick("Head", "Cabeza") : Texts.Pick("Face", "Cara")), UiFace.Caps, UiRole.Heading, UiColors.Yellow);
+                int[] choices = OutfitCatalog.Choices(slotKind);
+                var list = new Rect(x, listTop, column, listHeight);
+                int first = firstRow[slot];
+                int shown = Ui.Ui.List(list, choices.Length, row, ref first);
+                firstRow[slot] = first;
+                float rowWidth = Ui.Ui.ListWidth(list, choices.Length, row);
+                for (int i = 0; i < shown; i++)
+                {
+                    int choice = choices[first + i];
+                    bool chosen = editing[slotKind] == choice;
+                    bool kept = Available(choice);
+                    var place = new Rect(list.x, list.y + (i * row), rowWidth, row);
+                    if (Ui.Ui.RowButton(place, first + i, chosen) && kept)
+                    {
+                        editing = editing.With(slotKind, choice);
+                    }
+
+                    Ui.Ui.Label(
+                        new Rect(place.x + Ui.Ui.U(10f), place.y, place.width - Ui.Ui.U(14f), row),
+                        Ui.Ui.Of(OutfitCatalog.Name(choice, Texts.Spanish)),
+                        UiFace.Body,
+                        UiRole.Body,
+                        kept ? (chosen ? UiColors.Yellow : UiColors.White) : UiColors.Disabled);
+                }
+            }
+
+            // The drawn shirt: wear it or not, and the window to draw it.
+            float y = area.yMax - shirtHeight + Ui.Ui.U(8f);
+            Ui.Ui.Label(new Rect(right, y, width, heading), Ui.Ui.Of(Texts.Pick("Shirt", "Remera")), UiFace.Caps, UiRole.Heading, UiColors.Yellow);
+            y += heading + Ui.Ui.U(8f);
+            bool has = outfits.MyShirt != null;
+            bool wear = Ui.Ui.Check(new Rect(right, y, width, control), editingWear && has, Ui.Ui.Of(has ? Texts.Pick("Wear my drawing", "Llevar mi dibujo") : Texts.Pick("Wear my drawing (draw one first)", "Llevar mi dibujo (primero dibujá uno)")));
+            if (has && wear != editingWear)
+            {
+                editingWear = wear;
+            }
+
+            y += control + Ui.Ui.U(8f);
+            if (Ui.Ui.Button(new Rect(right, y, Ui.Ui.U(260f), control), has ? Texts.Pick("Draw the shirt…", "Dibujar la remera…") : Texts.Pick("Draw a shirt…", "Dibujar una remera…")))
+            {
+                painter.Open();
+            }
+
+            Ui.Ui.Label(
+                new Rect(right + Ui.Ui.U(276f), y, width - Ui.Ui.U(276f), control),
+                Ui.Ui.Of(Texts.Pick("Others see what you draw unless they hide it in the mod's settings.", "Los demás ven lo que dibujás, salvo que lo oculten en los ajustes del mod.")),
+                UiFace.Body,
+                UiRole.Small,
+                UiColors.Muted);
+        }
+
+        // A piece this machine has kept from a world (the person's own and nothing always are).
+        private static bool Available(int choice)
+        {
+            if (choice < Outfit.FirstPiece)
+            {
+                return true;
+            }
+
+            LookCache cache = LookStore.Current;
+            return cache != null && cache.FindAccessory(choice - Outfit.FirstPiece) != null;
         }
 
         private void ShowPerson()

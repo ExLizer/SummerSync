@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using SummerSync.Core.Outfits;
 using SummerSync.Core.Players;
 using SummerSync.Core.Ui;
 using SummerSync.Unity.Ui;
@@ -36,6 +37,7 @@ namespace SummerSync.Unity.Players
         private Camera lens;
         private RenderTexture picture;
         private MenuFigure shown;
+        private Dressed shownDressed;
         private GameObject shownHolder;
         private int shownLook = int.MinValue;
         private int layer = -1;
@@ -53,6 +55,36 @@ namespace SummerSync.Unity.Players
         public bool IsOpen
         {
             get { return studio != null; }
+        }
+
+        /// <summary>What the person on the picture wears over their look.</summary>
+        public Outfit Outfit { get; set; }
+
+        /// <summary>The drawn shirt the person on the picture wears; null for their own.</summary>
+        public ShirtCanvas Shirt { get; set; }
+
+        /// <summary>Only the chest up on the picture, larger (for drawing a shirt).</summary>
+        public bool Close { get; set; }
+
+        /// <summary>Why the person on the picture cannot wear the drawn shirt, or null.</summary>
+        public string ShirtProblem { get; private set; }
+
+        /// <summary>The map of the shirt of the person on the picture, once one was put on; null before.</summary>
+        public ShirtMap ShirtMap
+        {
+            get { return shownDressed == null ? null : shownDressed.Map; }
+        }
+
+        /// <summary>The pixels of the shirt the person on the picture wears now; null before one was put on.</summary>
+        public Color32[] ShirtComposed
+        {
+            get { return shownDressed == null ? null : shownDressed.Composed; }
+        }
+
+        /// <summary>The pixels of that person's own shirt texture, once a shirt was put on; null before.</summary>
+        public Color32[] ShirtOriginal
+        {
+            get { return shownDressed == null ? null : shownDressed.Original; }
         }
 
         /// <summary>Opens on <paramref name="current"/>: the studio is set up and each face drawn once.</summary>
@@ -93,7 +125,7 @@ namespace SummerSync.Unity.Players
         /// <summary>Everything made goes.</summary>
         public void End()
         {
-            Drop(ref shown, ref shownHolder);
+            DropShown();
             shownLook = int.MinValue;
             foreach (RenderTexture face in faces.Values)
             {
@@ -162,10 +194,13 @@ namespace SummerSync.Unity.Players
             clock += deltaTime;
             if (shownLook != Selected)
             {
-                Drop(ref shown, ref shownHolder);
+                DropShown();
                 shownLook = Selected;
                 shown = Make(Selected, Vector3.zero, out shownHolder);
+                shownDressed = shown == null ? null : Dressed.On(shown.Root, Selected);
             }
+
+            ShirtProblem = shownDressed == null ? null : shownDressed.Apply(Outfit, Shirt);
 
             spin = (spin + (SpinPerSecond * deltaTime)) % 360f;
             if (shown != null)
@@ -175,8 +210,39 @@ namespace SummerSync.Unity.Players
                 shown.Update(clock);
             }
 
-            // The whole person, from the soles to above the head.
-            Aim(new Vector3(0f, 1.0f, 3.2f), new Vector3(0f, 0.92f, 0f), 36f, picture);
+            // The whole person, from the soles to above the head; or the chest and the arms.
+            if (Close)
+            {
+                Aim(new Vector3(0f, 1.32f, 2.0f), new Vector3(0f, 1.22f, 0f), 36f, picture);
+            }
+            else
+            {
+                Aim(new Vector3(0f, 1.0f, 3.2f), new Vector3(0f, 0.92f, 0f), 36f, picture);
+            }
+        }
+
+        /// <summary>Only the turning picture, in <paramref name="frame"/>. From OnGUI, with the UI kit begun.</summary>
+        public void DrawPicture(Rect frame)
+        {
+            Ui.Ui.Fill(frame, UiColors.MaroonDark);
+            if (picture != null && Event.current.type == EventType.Repaint)
+            {
+                GUI.DrawTexture(frame, picture, ScaleMode.ScaleToFit, false);
+            }
+
+            Ui.Ui.Frame(frame, UiColors.White, Ui.Ui.Line);
+        }
+
+        private void DropShown()
+        {
+            if (shownDressed != null)
+            {
+                shownDressed.Remove();
+                shownDressed = null;
+            }
+
+            Drop(ref shown, ref shownHolder);
+            ShirtProblem = null;
         }
 
         /// <summary>Draws the page in <paramref name="area"/>. Only from OnGUI, with the UI kit begun.</summary>

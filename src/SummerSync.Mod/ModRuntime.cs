@@ -78,6 +78,8 @@ namespace SummerSync.Unity
 
         private static SettingsCheckBox optimizerSetting;
         private static bool optimizerAsked;
+        private static SettingsCheckBox hideShirtsSetting;
+        private static bool hideShirtsAsked;
 
         /// <summary>
         /// Whether the player asked for the mod's optimizer: the mod's setting, off unless switched on, which the console
@@ -100,6 +102,26 @@ namespace SummerSync.Unity
         public static void UseOptimizerSetting(SettingsCheckBox setting)
         {
             optimizerSetting = setting;
+        }
+
+        /// <summary>The players' drawn shirts are not shown on this machine (the mod's setting): the others wear their person's own.</summary>
+        public static bool HideOthersShirts
+        {
+            get { return hideShirtsSetting != null ? hideShirtsSetting.GetValue() : hideShirtsAsked; }
+
+            set
+            {
+                hideShirtsAsked = value;
+                if (hideShirtsSetting != null && hideShirtsSetting.GetValue() != value)
+                {
+                    hideShirtsSetting.SetValue(value);
+                }
+            }
+        }
+
+        public static void UseHideShirtsSetting(SettingsCheckBox setting)
+        {
+            hideShirtsSetting = setting;
         }
 
         /// <summary>The key that opens the chat, as the player set it in the mod's keys; null before the settings exist.</summary>

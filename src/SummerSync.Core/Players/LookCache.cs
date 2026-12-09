@@ -15,7 +15,10 @@ namespace SummerSync.Core.Players
     public sealed class LookCache
     {
         /// <summary>Changes whenever what is written changes: an older file is made again.</summary>
-        public const int Format = 1;
+        public const int Format = 2;
+
+        // A cache of format 1 has no accessories; it is still read.
+        private const int OldestFormat = 1;
 
         // Far more than any person of the game has: a broken file says so instead of asking for gigabytes.
         private const int MostItems = 4 * 1024 * 1024;
@@ -38,6 +41,27 @@ namespace SummerSync.Core.Players
 
         /// <summary>The textures of every look, each once.</summary>
         public List<CachedTexture> Textures { get; } = new List<CachedTexture>();
+
+        /// <summary>
+        /// The pieces players can wear (OutfitCatalog), each as a small look: its first bone is the piece, placed and turned as
+        /// it was from the head bone of the person who wore it; <see cref="CachedLook.Index"/> is its place in the catalog and
+        /// <see cref="CachedLook.Name"/> its key.
+        /// </summary>
+        public List<CachedLook> Accessories { get; } = new List<CachedLook>();
+
+        /// <summary>The piece of that place in the catalog, or null if it is not kept.</summary>
+        public CachedLook FindAccessory(int index)
+        {
+            for (int i = 0; i < Accessories.Count; i++)
+            {
+                if (Accessories[i].Index == index)
+                {
+                    return Accessories[i];
+                }
+            }
+
+            return null;
+        }
 
         /// <summary>The look with that index of the mod's list, or null.</summary>
         public CachedLook Find(int index)
@@ -96,6 +120,12 @@ namespace SummerSync.Core.Players
                     Looks[i].Write(writer);
                 }
 
+                writer.Write(Accessories.Count);
+                for (int i = 0; i < Accessories.Count; i++)
+                {
+                    Accessories[i].Write(writer);
+                }
+
                 writer.Flush();
                 return stream.ToArray();
             }
@@ -124,7 +154,7 @@ namespace SummerSync.Core.Players
                     }
 
                     int format = reader.ReadInt32();
-                    if (format != Format)
+                    if (format < OldestFormat || format > Format)
                     {
                         throw new FormatException("A cache of looks of format " + format + ", not " + Format + ".");
                     }
@@ -140,6 +170,12 @@ namespace SummerSync.Core.Players
                     for (int i = 0; i < looks; i++)
                     {
                         cache.Looks.Add(CachedLook.Read(reader, cache.Textures.Count));
+                    }
+
+                    int accessories = format >= 2 ? Count(reader) : 0;
+                    for (int i = 0; i < accessories; i++)
+                    {
+                        cache.Accessories.Add(CachedLook.Read(reader, cache.Textures.Count));
                     }
 
                     return cache;

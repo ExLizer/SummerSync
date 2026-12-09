@@ -61,6 +61,9 @@ namespace SummerSync.Unity.Players
             this.looks = looks;
         }
 
+        /// <summary>What each player wears over their person; null to show only the person.</summary>
+        public OutfitSync Outfits { get; set; }
+
         /// <summary>Where the feet show, from the bottom of the screen (0) to its top (1). "ss lobby" changes these.</summary>
         public static float Feet = 0.28f;
 
@@ -120,6 +123,19 @@ namespace SummerSync.Unity.Players
                 if (shown[i].Figure != null)
                 {
                     shown[i].Figure.Update(now);
+                }
+
+                if (shown[i].Dressed != null && Outfits != null)
+                {
+                    string problem = shown[i].Dressed.Apply(Outfits.OutfitOf(shown[i].Player), Outfits.ShirtOf(shown[i].Player));
+                    if (problem != shown[i].ShirtProblem)
+                    {
+                        shown[i].ShirtProblem = problem;
+                        if (problem != null)
+                        {
+                            log.Info(LogCategory.Player, "Lobby: " + shown[i].Name + "'s drawn shirt is not shown on their person: " + problem + ".");
+                        }
+                    }
                 }
             }
 
@@ -398,6 +414,10 @@ namespace SummerSync.Unity.Players
                 }
 
                 SetLayer(slot.transform);
+                if (entry.Figure != null)
+                {
+                    entry.Dressed = Dressed.On(entry.Figure.Root, look);
+                }
 
                 shown.Add(entry);
             }
@@ -450,9 +470,16 @@ namespace SummerSync.Unity.Players
             public bool IsHost;
             public Transform Root;
             public MenuFigure Figure;
+            public Dressed Dressed;
+            public string ShirtProblem;
 
             public void Destroy()
             {
+                if (Dressed != null)
+                {
+                    Dressed.Remove();
+                }
+
                 if (Figure != null)
                 {
                     Figure.Destroy();
