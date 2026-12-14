@@ -1993,6 +1993,15 @@ namespace SummerSync.Unity.Objects
 
             public bool CapComplained;
 
+            // The oil lantern's own (ObjectPresenter.Lantern): whether this is it, and its machine's hooks.
+            public bool LanternSearched;
+
+            public bool Lantern;
+
+            public bool LanternHooked;
+
+            public bool LanternComplained;
+
             /// <summary>
             /// One of the jobs' things (a hay bale, the drunk's furniture), found in its job's container
             /// (<see cref="JobParent"/>): loose there whatever its layer and tag.

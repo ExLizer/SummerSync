@@ -367,6 +367,7 @@ namespace SummerSync.Unity.Net
                 created.JoinRequested += OnJoinRequested;
                 created.JoinedAsGuest += OnJoinedAsGuest;
                 created.CreateFailed += OnLobbyCreateFailed;
+                created.EnterFailed += OnLobbyEnterFailed;
                 created.MembersChanged += OnLobbyMembersChanged;
                 lobby = created;
                 steamProblem = null;
@@ -510,6 +511,7 @@ namespace SummerSync.Unity.Net
             if (manager.IsActive)
             {
                 Report(LogLevel.Warning, "Ignored a Steam invite: already in a session. Disconnect first, then accept it again.");
+                ShowGuestWords(SessionEndText.InviteIgnored(Texts.Spanish));
                 return;
             }
 
@@ -674,6 +676,7 @@ namespace SummerSync.Unity.Net
 
         private void OnStopped(NetworkMode mode, DisconnectReason reason, string text)
         {
+            bool overSteam = steamTransport != null;
             steamTransport = null;
             if (lobby != null)
             {
@@ -695,20 +698,52 @@ namespace SummerSync.Unity.Net
                 Report(LogLevel.Warning, "Disconnected: " + Describe(reason) + ". " + text);
             }
 
-            // Two hashes say nothing to a player: what differs and what to do, in their language, where the chat shows (also in
-            // the menu); the same one once in 30 s (a join still trying when the host turned it away, and the player trying again,
-            // said it twice in a row).
+            // A reason and two hashes say nothing to a player (the line above shows only with the overlay): what happened and
+            // what to do, in their language, where the chat shows (also in the menu).
+            string words = null;
             if (reason == DisconnectReason.GameVersionMismatch)
             {
-                string words = JoinRefusalText.GuestGame(JoinRefusalText.HostGameIn(text), manager.GameVersion, Texts.Spanish);
-                double now = clock.Seconds;
-                if (words != guestRefusalShown || now >= guestRefusalShownAt + RefusalShownEvery)
-                {
-                    guestRefusalShown = words;
-                    guestRefusalShownAt = now;
-                    Players.ChatBox.Notice(words, LobbyRefusalColor);
-                }
+                words = JoinRefusalText.GuestGame(JoinRefusalText.HostGameIn(text), manager.GameVersion, Texts.Spanish);
             }
+            else if (reason == DisconnectReason.ProtocolMismatch || reason == DisconnectReason.ModVersionMismatch)
+            {
+                // A host older than these words says only its protocol; the lobby it made says its build.
+                string host = JoinRefusalText.HostModIn(text);
+                if (host.Length == 0 && overSteam && lobby != null)
+                {
+                    host = lobby.HostVersion;
+                }
+
+                words = JoinRefusalText.GuestMod(host, manager.ModVersion, Texts.Spanish);
+            }
+            else if (mode == NetworkMode.Client)
+            {
+                words = SessionEndText.Guest(reason, Texts.Spanish);
+            }
+
+            if (words != null)
+            {
+                ShowGuestWords(words);
+            }
+        }
+
+        // The same words once in 30 s: a join still trying when the host turned it away, and the player trying again, said it
+        // twice in a row.
+        private void ShowGuestWords(string words)
+        {
+            double now = clock.Seconds;
+            if (words != guestRefusalShown || now >= guestRefusalShownAt + RefusalShownEvery)
+            {
+                guestRefusalShown = words;
+                guestRefusalShownAt = now;
+                Players.ChatBox.Notice(words, LobbyRefusalColor);
+            }
+        }
+
+        // Steam's answer is in the log already (SteamLobby); the player gets it in words.
+        private void OnLobbyEnterFailed(string response)
+        {
+            ShowGuestWords(SessionEndText.LobbyEntry(response, Texts.Spanish));
         }
 
         // The last refusal shown to this player as a guest, and when.
@@ -720,7 +755,7 @@ namespace SummerSync.Unity.Net
         // The host: someone who asked to join and was turned away saw it only for a moment on their side; this side said nothing.
         private void OnRefused(RefusedJoin refused)
         {
-            string mine = refused.Reason == DisconnectReason.ModVersionMismatch ? manager.ModVersion : manager.GameVersion;
+            string mine = refused.Reason == DisconnectReason.GameVersionMismatch ? manager.GameVersion : manager.ModVersion;
             string words = JoinRefusalText.HostRefused(refused, mine, Texts.Spanish);
             if (words == null)
             {

@@ -47,9 +47,14 @@ namespace SummerSync.Unity.Vehicles
         // seat's own.
         private const float SeatAbove = 1.4f;
 
+        // How long after the local player's death starts a windscreen that breaks here is taken for that death's doing.
+        private const double DeathBreaksSeconds = 2.0;
+
         private Tracked seatedIn;
         private Tracked diedDriving;
         private bool localDead;
+        private double deathStartedAt = double.NaN;
+        private Transform deathStartedIn;
         private int seatIndex = -1;
         private Transform seatObject;
         private Transform seatLean;
@@ -68,6 +73,7 @@ namespace SummerSync.Unity.Vehicles
         private FsmBool helmetWorn;
         private FsmString seatInteraction;
         private FsmBool seatDriveIcon;
+        private FsmBool seatUseIcon;
         private int seatRefusals;
         private int seatRefusalsSaid;
         private float nextSeatRefusalLog;
@@ -156,6 +162,28 @@ namespace SummerSync.Unity.Vehicles
             localDead = true;
         }
 
+        /// <summary>
+        /// When the local player's death starts, whatever the world does after it: when, and the vehicle they are in (none on
+        /// foot), for <see cref="BrokenByLocalDeath"/>.
+        /// </summary>
+        public void NoteDeathStarts(double now)
+        {
+            deathStartedAt = now;
+            Tracked aboard = seatedIn ?? driven ?? ridden ?? stayedIn;
+            deathStartedIn = aboard == null ? null : aboard.Root;
+        }
+
+        /// <summary>
+        /// Whether a windscreen of the vehicle <paramref name="root"/> that breaks here now is the local player's death
+        /// reaching it: within a moment of the death's start, on a vehicle they are not in. The game's death sends "DEATH" to
+        /// every windscreen of its world (each one's "Data" breaks the glass on it), which in a session are the others'
+        /// windscreens too; the one of the vehicle the player dies in breaks as the game breaks it in a crash.
+        /// </summary>
+        public bool BrokenByLocalDeath(Transform root, double now)
+        {
+            return !double.IsNaN(deathStartedAt) && now >= deathStartedAt && now - deathStartedAt < DeathBreaksSeconds && root != deathStartedIn;
+        }
+
         /// <summary>Whether the local player sits in a passenger seat.</summary>
         public bool Seated
         {
@@ -173,7 +201,7 @@ namespace SummerSync.Unity.Vehicles
 
             Tracked offeredIn;
             int offered = OfferedSeat(out offeredIn);
-            if (offered < 0)
+            if (offered < 0 || GameOffersSomething())
             {
                 StopOffering();
                 return;
@@ -296,6 +324,22 @@ namespace SummerSync.Unity.Vehicles
             return false;
         }
 
+        // Whether the game offers the local player something the mouse points at: a hitch, a towing hook, a door. Its "Use"
+        // machines write their prompt and the hand icon on every frame the mouse is on the thing, and empty them once when
+        // it leaves, so this frame's word is theirs. A seat's zone can cover such things (the tractor's roof is offered from
+        // the ground behind it, where the trailer's hitch is): the game's prompt goes first, and the seat is offered again
+        // as soon as the mouse is off it.
+        private bool GameOffersSomething()
+        {
+            if (seatUseIcon != null && seatUseIcon.Value)
+            {
+                return true;
+            }
+
+            string text = seatInteraction == null ? null : seatInteraction.Value;
+            return !string.IsNullOrEmpty(text) && text != SeatOffer;
+        }
+
         private void Offer()
         {
             seatPrompting = true;
@@ -354,6 +398,7 @@ namespace SummerSync.Unity.Vehicles
             helmetWorn = FsmVariables.GlobalVariables.FindFsmBool("PlayerHelmet");
             seatInteraction = FsmVariables.GlobalVariables.FindFsmString("GUIinteraction");
             seatDriveIcon = FsmVariables.GlobalVariables.FindFsmBool("GUIdrive");
+            seatUseIcon = FsmVariables.GlobalVariables.FindFsmBool("GUIuse");
             PlayMakerFSM[] machines = player.GetComponents<PlayMakerFSM>();
             for (int i = 0; i < machines.Length; i++)
             {

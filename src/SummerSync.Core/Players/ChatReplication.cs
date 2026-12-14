@@ -32,6 +32,9 @@ namespace SummerSync.Core.Players
 
         /// <summary>A player left the session.</summary>
         Left,
+
+        /// <summary>A guest dropped out of the host's session: nothing came from them for too long.</summary>
+        Lost,
     }
 
     /// <summary>One line for the chat window: something a player wrote, or a player coming or going.</summary>
@@ -352,7 +355,7 @@ namespace SummerSync.Core.Players
         {
             allowances.Remove(player.Id);
             warnedAbout.Remove(player.Id);
-            Add(new ChatLine(ChatLineKind.Left, player.Id, player.Name, string.Empty, false));
+            Add(new ChatLine(SessionEndText.DroppedOut(reason) ? ChatLineKind.Lost : ChatLineKind.Left, player.Id, player.Name, string.Empty, false));
         }
 
         // Whether the player may write one more line now, and if so, that line taken off what they have.

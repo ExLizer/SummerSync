@@ -126,8 +126,10 @@ namespace SummerSync.Unity.Vehicles
                 });
             }
 
-            // The local player, seated or standing in a vehicle this machine simulates (nobody drives it).
-            Tracked aboard = seatedIn ?? stayedIn;
+            // The local player, seated or standing in a vehicle this machine simulates (nobody drives it). One who stood in it
+            // and took its wheel still counts as standing in it, but at the wheel the game's driver's head is theirs, as for
+            // the others who drive: a second one, made for someone standing, breaks as if the belt were off.
+            Tracked aboard = seatedIn ?? (driven == null ? stayedIn : null);
             if (aboard != null && aboard.Body != null && SimulatesHere(aboard) && aboard.Shared.HasId && LookUpGlobals() != null)
             {
                 Transform eyes = Camera.main == null ? null : Camera.main.transform;

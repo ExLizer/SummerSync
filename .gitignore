@@ -26,3 +26,6 @@ GamePaths.user.props
 # Per-instance classification draft: large and regenerable with dumpdiff classify. The by-name table is versioned.
 data/fsm-classification.draft.json
 __pycache__/
+
+# Crash dumps of Git Bash
+*.stackdump

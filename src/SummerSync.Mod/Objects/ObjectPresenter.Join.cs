@@ -37,8 +37,8 @@ namespace SummerSync.Unity.Objects
             get { return current; }
         }
 
-        // The key of a thing: its "Use"'s "ID", or null.
-        private static string KeyOf(GameObject thing)
+        /// <summary>The key of a thing: its "Use"'s "ID", or null.</summary>
+        internal static string KeyOf(GameObject thing)
         {
             PlayMakerFSM[] machines = thing.GetComponents<PlayMakerFSM>();
             for (int i = 0; i < machines.Length; i++)

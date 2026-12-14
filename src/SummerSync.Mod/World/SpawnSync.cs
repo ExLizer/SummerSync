@@ -32,7 +32,10 @@ namespace SummerSync.Unity.World
     ///
     /// A shopping bag ("shoppingbagx" and its number) holds what was bought in two lists of numbers,
     /// "PlayMakerArrayListProxy" components called "Items" and "Spraycans"; the till fills them a few frames
-    /// after the bag is made, and opening it takes from them.
+    /// after the bag is made when the purchase also has loose things (each waits 0.1 s), and in the very frame the bag
+    /// is made when everything bought goes in the bag; opening it takes from them. A bag made from the save has
+    /// renamed itself by the time its maker settles ("shopping bag(itemx)"): it is found by its key, the "ID" of its
+    /// "Use".
     ///
     /// When one of those state machines makes something here, the others are told its number and where it is.
     /// When another machine's did, the one here is set to the number before it and sent "SPAWNITEM": the game
@@ -396,6 +399,8 @@ namespace SummerSync.Unity.World
                 return;
             }
 
+            // Looked for once, and only if something the save made is not found by its number.
+            Dictionary<string, GameObject> holders = null;
             for (int i = 0; i < spawners.Count; i++)
             {
                 Spawner spawner = spawners[i];
@@ -409,10 +414,21 @@ namespace SummerSync.Unity.World
                 settledCount++;
                 for (int n = 1; n <= spawner.Known; n++)
                 {
-                    GameObject made = GameObject.Find(spawner.Prefix.Value + n);
+                    string key = spawner.Prefix.Value + n;
+                    GameObject made = GameObject.Find(key);
+                    if (made == null)
+                    {
+                        if (holders == null)
+                        {
+                            holders = ListHolders();
+                        }
+
+                        holders.TryGetValue(key, out made);
+                    }
+
                     if (made != null)
                     {
-                        Discover(made);
+                        Discover(made, key);
                     }
                 }
 
@@ -653,7 +669,16 @@ namespace SummerSync.Unity.World
 
             current.Report(spawn);
             log.Info(LogCategory.Fsm, "Makers: this game made '" + name + "' (" + spawner.Key + ")" + (bag == null ? string.Empty : " out of '" + bag.name + "'") + " at " + Where(made.transform) + "; the others are told.");
-            Discover(made);
+            Discover(made, name);
+            Container filled;
+            if (containers.TryGetValue(name, out filled) && !filled.Empty)
+            {
+                // A till that sells only what goes in the bag fills it in the frame it makes it, before the first look here
+                // (the shop's "Spawn" states and the bag maker's "COPY", docs/GAME_NOTES.md): what it holds then is this
+                // game's news too. Left as where it starts from, it was never told, and the copies stayed empty.
+                filled.Signature = null;
+            }
+
             Rescan();
         }
 
@@ -768,7 +793,7 @@ namespace SummerSync.Unity.World
                 LogCategory.Fsm,
                 "Makers: made '" + name + "' here because player " + spawn.Player + "'s game did" + (near == null ? string.Empty : ", out of '" + near.name + "'") + ", at "
                 + Where(made.transform) + (had + 1 < spawn.Number ? "; this game had only up to " + had : string.Empty) + ".");
-            Discover(made);
+            Discover(made, name);
             Rescan();
         }
 
@@ -847,31 +872,52 @@ namespace SummerSync.Unity.World
             }
         }
 
-        // Something made, here or from the save: if it holds lists, they are watched from now on.
-        private void Discover(GameObject made)
+        // Something made, here or from the save, by its key (the name its maker gave it): if it holds lists, they are
+        // watched from now on.
+        private void Discover(GameObject made, string name)
         {
             PlayMakerArrayListProxy[] proxies = made.GetComponents<PlayMakerArrayListProxy>();
-            if (proxies.Length == 0 || containers.ContainsKey(made.name))
+            if (proxies.Length == 0 || containers.ContainsKey(name))
             {
                 return;
             }
 
-            var container = new Container { Name = made.name, Owner = made, Lists = proxies };
+            var container = new Container { Name = name, Owner = made, Lists = proxies };
             var lists = new List<ContainerList>(proxies.Length);
             container.Signature = Read(container, lists);
             container.Last = container.Signature == null ? null : lists;
             container.Empty = container.Last == null || IsEmpty(lists);
-            containers[made.name] = container;
+            containers[name] = container;
             containerList.Add(container);
             Contents later;
-            if (laterContents.TryGetValue(made.name, out later))
+            if (laterContents.TryGetValue(name, out later))
             {
-                laterContents.Remove(made.name);
+                laterContents.Remove(name);
                 if (now - later.Since <= KeepWaiting)
                 {
-                    Fill(made.name, later.Lists);
+                    Fill(name, later.Lists);
                 }
             }
+        }
+
+        // The things in the scene that hold lists, by their key (the "ID" of their "Use", which the save keeps): a bag made
+        // from the save renames itself ("shopping bag(itemx)") and is not found by the name its maker gave it. A client that
+        // loaded the host's save found none of them that way, and what the host said they hold waited for good.
+        private static Dictionary<string, GameObject> ListHolders()
+        {
+            var holders = new Dictionary<string, GameObject>(StringComparer.Ordinal);
+            PlayMakerArrayListProxy[] proxies = UnityEngine.Object.FindObjectsOfType<PlayMakerArrayListProxy>();
+            for (int i = 0; i < proxies.Length; i++)
+            {
+                GameObject owner = proxies[i].gameObject;
+                string key = ObjectPresenter.KeyOf(owner);
+                if (key != null && !holders.ContainsKey(key))
+                {
+                    holders[key] = owner;
+                }
+            }
+
+            return holders;
         }
 
         // What changed in the lists of this machine's containers since the last look.
@@ -968,13 +1014,20 @@ namespace SummerSync.Unity.World
             if (!containers.TryGetValue(name, out container) || container.Owner == null)
             {
                 GameObject owner = GameObject.Find(name);
+                Spawner maker;
+                int number;
+                if (owner == null && SpawnerOf(name, out maker, out number))
+                {
+                    ListHolders().TryGetValue(name, out owner);
+                }
+
                 if (owner == null)
                 {
                     laterContents[name] = new Contents { Lists = lists, Since = now };
                     return;
                 }
 
-                Discover(owner);
+                Discover(owner, name);
                 if (!containers.TryGetValue(name, out container))
                 {
                     log.Warning(LogCategory.Fsm, "Makers: another game says what '" + name + "' holds, and here it holds no lists.");

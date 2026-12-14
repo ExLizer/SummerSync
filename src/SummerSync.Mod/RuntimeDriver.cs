@@ -46,6 +46,8 @@ namespace SummerSync.Unity
         private bool radioFailed;
         private MoneySync money;
         private bool moneyFailed;
+        private NeedsWatch needs;
+        private bool needsFailed;
         private SpawnSync spawns;
         private JoinSync joining;
         private bool joiningFailed;
@@ -1095,6 +1097,7 @@ namespace SummerSync.Unity
             world = new WorldSync(ModRuntime.Log, ModRuntime.Network.Manager);
             radio = new RadioSync(ModRuntime.Log, ModRuntime.Network.Manager, ModRuntime.SettingsFolder, vehicles, doors);
             money = new MoneySync(ModRuntime.Log, ModRuntime.Network.Manager);
+            needs = new NeedsWatch(ModRuntime.Log, ModRuntime.Network.Manager);
             spawns = new SpawnSync(ModRuntime.Log, ModRuntime.Network.Manager, objects);
             joining = new JoinSync(ModRuntime.Log, ModRuntime.Network.Manager, objects, spawns);
             store = new StoreSync(ModRuntime.Log, ModRuntime.Network.Manager);
@@ -1748,9 +1751,11 @@ namespace SummerSync.Unity
                     outfits.HideOthers = ModRuntime.HideOthersShirts;
                     outfits.LateUpdate(HostWorld.InMenu, localPlayer != null);
 
-                    // The first time in a world with others, the window opens by itself for whoever never chose.
+                    // The first time in a world with others, the window opens by itself for whoever never chose; not before
+                    // the people of that world are kept, or on the first world with the mod everyone shows dimmed and only
+                    // the capsule can be picked.
                     bool together = localPlayer != null && ModRuntime.Network.Manager.Session != null && ModRuntime.Network.Manager.Session.State == Core.Net.SessionState.Connected;
-                    if (together && !pickerOffered && !looks.HasChosen)
+                    if (together && !pickerOffered && !looks.HasChosen && (lookCapture.LooksTaken || lobbyFailed))
                     {
                         pickerOffered = true;
                         picker.Open(localPlayer);
@@ -2725,6 +2730,20 @@ namespace SummerSync.Unity
                 }
             }
             FrameMeter.Mark("money.LateUpdate");
+
+            if (!needsFailed)
+            {
+                try
+                {
+                    needs.LateUpdate(ModRuntime.Network.Now, localPlayer);
+                }
+                catch (Exception exception)
+                {
+                    needsFailed = true;
+                    ModRuntime.Log.Error(LogCategory.Player, "Watching the needs failed; they are not looked at until the main menu loads again. " + exception);
+                }
+            }
+            FrameMeter.Mark("needs.LateUpdate");
         }
 
         private void OnGUI()

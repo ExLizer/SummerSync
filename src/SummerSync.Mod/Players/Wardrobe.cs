@@ -14,8 +14,8 @@ namespace SummerSync.Unity.Players
     ///
     /// The people stand in a studio of their own, far below everything, on a layer nothing else uses, lit by its own lights
     /// and seen by its own camera, which draws into textures: the turning picture every frame, and each face once when the
-    /// page opens. A look this machine has not kept yet (it has not been in a world with the mod where that person is)
-    /// shows dimmed and cannot be picked.
+    /// page opens, or when its look is kept while the page is open. A look this machine has not kept yet (it has not been in
+    /// a world with the mod where that person is) shows dimmed and cannot be picked, and the page says why.
     /// </summary>
     internal sealed class Wardrobe
     {
@@ -44,9 +44,12 @@ namespace SummerSync.Unity.Players
         private float spin;
         private double clock;
         private LookCache cache;
+        private int keptCount;
+        private readonly HashSet<int> facesKept = new HashSet<int>();
         private Shader fallback;
         private readonly UiText missingText = new UiText();
         private int missingShown = -1;
+        private int missingKind = -1;
         private bool missingSpanish;
 
         /// <summary>The look picked on the page, an index of <see cref="Characters.All"/> or <see cref="Capsule"/>.</summary>
@@ -92,6 +95,7 @@ namespace SummerSync.Unity.Players
         {
             End();
             cache = LookStore.Current;
+            keptCount = cache == null ? 0 : cache.Looks.Count;
             Selected = current;
             order.Clear();
             for (int i = 0; i < Characters.All.Length; i++)
@@ -137,15 +141,8 @@ namespace SummerSync.Unity.Players
             }
 
             faces.Clear();
-            foreach (Texture2D texture in textures.Values)
-            {
-                if (texture != null)
-                {
-                    Object.Destroy(texture);
-                }
-            }
-
-            textures.Clear();
+            facesKept.Clear();
+            DropTextures();
             if (picture != null)
             {
                 picture.Release();
@@ -157,6 +154,64 @@ namespace SummerSync.Unity.Players
             {
                 Object.Destroy(studio);
                 studio = null;
+            }
+        }
+
+        private void DropTextures()
+        {
+            foreach (Texture2D texture in textures.Values)
+            {
+                if (texture != null)
+                {
+                    Object.Destroy(texture);
+                }
+            }
+
+            textures.Clear();
+        }
+
+        // Looks kept while the page is open (in the first world with the mod, a few seconds after it loads) show up at once:
+        // their faces are drawn and they can be picked. A cache made anew has other textures under the same numbers.
+        private void TakeNewLooks()
+        {
+            LookCache now = LookStore.Current;
+            int count = now == null ? 0 : now.Looks.Count;
+            if (now == cache && count == keptCount)
+            {
+                return;
+            }
+
+            bool anew = now != cache;
+            if (anew)
+            {
+                DropShown();
+                DropTextures();
+                facesKept.Clear();
+            }
+
+            cache = now;
+            keptCount = count;
+            if (shown == null)
+            {
+                shownLook = int.MinValue;
+            }
+
+            for (int i = 0; i < order.Count; i++)
+            {
+                int look = order[i];
+                if (look == Capsule || (!anew && (facesKept.Contains(look) || !Has(look))))
+                {
+                    continue;
+                }
+
+                RenderTexture before;
+                if (faces.TryGetValue(look, out before) && before != null)
+                {
+                    before.Release();
+                    Object.Destroy(before);
+                }
+
+                DrawFace(look);
             }
         }
 
@@ -192,6 +247,7 @@ namespace SummerSync.Unity.Players
             }
 
             clock += deltaTime;
+            TakeNewLooks();
             if (shownLook != Selected)
             {
                 DropShown();
@@ -262,24 +318,41 @@ namespace SummerSync.Unity.Players
             float y = frame.yMax + Ui.Ui.U(6f);
             Ui.Ui.Label(new Rect(frame.x, y, side, line), Ui.Ui.Of(NameOf(Selected)), UiFace.Caps, UiRole.Heading, UiColors.Yellow, TextAnchor.MiddleCenter, true);
             y += line;
+            int people = 0;
             int missing = 0;
             for (int i = 0; i < order.Count; i++)
             {
-                missing += Has(order[i]) ? 0 : 1;
+                if (order[i] != Capsule)
+                {
+                    people++;
+                    missing += Has(order[i]) ? 0 : 1;
+                }
             }
 
-            if (missing > 0)
+            // Why some cannot be picked: the people of this world are being kept now, nobody is kept on this machine yet, or
+            // some are missing.
+            int kind = missing == 0 ? 0 : (LookStore.Taking ? 1 : (missing == people ? 2 : 3));
+            if (kind != 0)
             {
-                if (missing != missingShown || missingSpanish != Texts.Spanish)
+                if (kind != missingKind || missing != missingShown || missingSpanish != Texts.Spanish)
                 {
+                    missingKind = kind;
                     missingShown = missing;
                     missingSpanish = Texts.Spanish;
-                    missingText.Set(missing + Texts.Pick(
-                        " not kept yet: they are kept on their own when you enter a world where that person is.",
-                        " sin guardar todavía: se guardan solos al entrar a un mundo donde está esa persona."));
+                    missingText.Set(MissingWords(kind, missing));
                 }
 
-                Ui.Ui.Paragraph(new Rect(frame.x, y, side, area.yMax - y), missingText, UiFace.Body, Ui.Ui.Px(UiRole.Small), UiColors.Muted, TextAnchor.UpperCenter);
+                if (shown == null)
+                {
+                    // Nobody on the picture: the words go there, large enough to be read.
+                    float pad = Ui.Ui.U(16f);
+                    var inside = new Rect(frame.x + pad, frame.y + pad, frame.width - (2f * pad), frame.height - (2f * pad));
+                    Ui.Ui.Paragraph(inside, missingText, UiFace.Body, Ui.Ui.Px(UiRole.Body), UiColors.White, TextAnchor.MiddleCenter);
+                }
+                else
+                {
+                    Ui.Ui.Paragraph(new Rect(frame.x, y, side, area.yMax - y), missingText, UiFace.Body, Ui.Ui.Px(UiRole.Small), UiColors.Muted, TextAnchor.UpperCenter);
+                }
             }
 
             // The grid: as many rows as it takes, each tile as wide as fits.
@@ -329,6 +402,27 @@ namespace SummerSync.Unity.Players
             }
         }
 
+        private static string MissingWords(int kind, int missing)
+        {
+            if (kind == 1)
+            {
+                return Texts.Pick(
+                    "The people of this world are being kept for this window: they show up here in a few seconds.",
+                    "Se están guardando las personas de este mundo para esta ventana: aparecen acá en unos segundos.");
+            }
+
+            if (kind == 2)
+            {
+                return Texts.Pick(
+                    "No one is kept on this PC yet, so only the capsule can be picked. The people are kept on their own a few seconds after you enter a world with the mod, your own or a friend's; then you can pick one here.",
+                    "Esta PC todavía no guardó a nadie, así que solo se puede elegir la cápsula. Las personas se guardan solas unos segundos después de entrar a un mundo con el mod, el tuyo o el de un amigo; después se elige una acá.");
+            }
+
+            return missing + Texts.Pick(
+                " not kept yet: they are kept on their own when you enter a world where that person is.",
+                " sin guardar todavía: se guardan solos al entrar a un mundo donde está esa persona.");
+        }
+
         private static string NameOf(int look)
         {
             Characters.Look named = Characters.At(look);
@@ -349,6 +443,7 @@ namespace SummerSync.Unity.Players
             }
 
             figure.Update(0.0);
+            facesKept.Add(look);
 
             // Head and shoulders, from the front. Then out of sight at once: a destroyed object goes only at the end of
             // the frame, and the next face is drawn in this one.

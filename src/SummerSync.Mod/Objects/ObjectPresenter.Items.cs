@@ -51,7 +51,8 @@ namespace SummerSync.Unity.Objects
         // Numbers the game changes by itself, on every machine, all the time: not news. Told as news, each game tells its
         // own every second and writes the other's over it, and with them what a player changed: the kilju bucket brews in
         // every game (its "Use" counts "Time", adds "Vinegar" with the lid off and works out the rest from them each loop;
-        // dump of 2026-10-15), and a lit lantern counts "Burning" up to a "Burntime" each game rolls, with "Pos" its height.
+        // dump of 2026-10-15), and a lit lantern counts "Burning" up to a "Burntime" each game rolls, with "Pos" its height
+        // (lit or not is news: ObjectPresenter.Lantern).
         // The bucket's lid went back off in a game that had it on (log of 2026-11-08: "LidOn" from the other game's last
         // brewing news). Of the coffee cup, "Pos" is its coffee over 3.75, worked out as it is filled, and "CoffeeInPan" a
         // copy of the pan's water, taken each frame of a pour.
@@ -183,7 +184,8 @@ namespace SummerSync.Unity.Objects
                 for (int i = 0; i < news.Values.Count; i++)
                 {
                     ItemValue value = news.Values[i];
-                    if (value.Name.StartsWith(ContentsPrefix, System.StringComparison.Ordinal) || value.Name.StartsWith(PanPrefix, System.StringComparison.Ordinal))
+                    if (value.Name.StartsWith(ContentsPrefix, System.StringComparison.Ordinal) || value.Name.StartsWith(PanPrefix, System.StringComparison.Ordinal)
+                        || value.Name.StartsWith(LanternPrefix, System.StringComparison.Ordinal))
                     {
                         continue;
                     }
@@ -215,6 +217,7 @@ namespace SummerSync.Unity.Objects
                 }
             }
 
+            ApplyLantern(item, use, news.Values);
             ShowCup(item, use);
             ShowBerries(item, use);
             bool emptied = contents != null && EmptyLikeTheOther(item, use, news.Values);
@@ -398,6 +401,11 @@ namespace SummerSync.Unity.Objects
                 return print == 0 ? 1 : print;
             }
 
+            if (IsLantern(item))
+            {
+                print = Mix(print, Lit(use) ? 3 : 4);
+            }
+
             FsmVariables variables = use.FsmVariables;
             FsmBool[] bools = variables.BoolVariables;
             for (int i = 0; bools != null && i < bools.Length; i++)
@@ -502,6 +510,11 @@ namespace SummerSync.Unity.Objects
             if (use == null)
             {
                 return itemText.ToString();
+            }
+
+            if (IsLantern(item))
+            {
+                ReadLantern(use, values);
             }
 
             FsmVariables variables = use.FsmVariables;

@@ -37,6 +37,7 @@ namespace SummerSync.Unity.Reports
             Console(text);
             text.Append("  The mod: chat ").Append(ChatInput.Holding ? "open, the game's keyboard held" : "closed")
                 .Append("; a window of the mod's typed in ").Append(ChatInput.WindowHolding ? "open, the game's keyboard held" : "not open")
+                .Append("; the character window ").Append(ChatInput.PickerHolding ? "open, the game's keyboard held" : "not open in the world")
                 .Append("; cursor ").Append(Cursor.visible ? "shown" : "hidden").Append(", ").Append(Cursor.lockState).Append('\n');
         }
 

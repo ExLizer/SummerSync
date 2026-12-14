@@ -18,14 +18,16 @@ namespace SummerSync.Unity.Reports
     /// What the session looks like in this game at the moment a bug report is made, as text for the report's snapshot.txt
     /// and the log: the build and the frames; the session as "ss status" says it; what is on the screen and who has the
     /// keyboard (<see cref="ScreenSnapshot"/>); this game's mods and how the other players' compare; each player with their place, vehicle,
-    /// seat and what they hold; each vehicle with who runs it, where and how fast, and whether it is under the ground (and
+    /// seat and what they hold; the local player's needs and the state of the game's player database (<see cref="NeedsWatch"/>);
+    /// each vehicle with who runs it, where and how fast, and whether it is under the ground (and
     /// "ss car" for the ones near); the loose things held, moving, near the local player or under the map, with who runs
     /// each and why it is kinematic; the Satsuma's tyres; and the last slow frames.
     ///
     /// Why each part (the reports that could not be reproduced): a host whose things went back where they were when he
     /// took them (who ran each thing near him and whether a claim was pending), tyres that went flat in one game only (each
     /// hub's state and health, and which game runs the car), a trunk lid that shook (the bodies hanging from the vehicle and
-    /// how far each is from its place), a vehicle under the map (the ground under each vehicle).
+    /// how far each is from its place), a vehicle under the map (the ground under each vehicle), needs that went up too fast
+    /// or not at all (the numbers, and whether the database that runs them got past reading the save).
     /// </summary>
     internal static class SessionSnapshot
     {
@@ -61,6 +63,13 @@ namespace SummerSync.Unity.Reports
                 }
             });
             Part(text, "players", () => Players(text, manager, localPlayer));
+            Part(text, "the needs", () =>
+            {
+                if (localPlayer != null)
+                {
+                    NeedsWatch.AppendSnapshot(text);
+                }
+            });
             Part(text, "vehicles", () => vehicles.Snapshot(text, localPlayer));
             Part(text, "loose objects", () => objects.Snapshot(text, localPlayer));
             Part(text, "the Satsuma's tyres", () => CarValueSync.AppendTyres(text));

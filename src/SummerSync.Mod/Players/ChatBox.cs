@@ -314,6 +314,8 @@ namespace SummerSync.Unity.Players
                     return Texts.Pick(line.Name + " is here.", line.Name + " está acá.");
                 case ChatLineKind.Left:
                     return Texts.Pick(line.Name + " left.", line.Name + " se fue.");
+                case ChatLineKind.Lost:
+                    return SessionEndText.Lost(line.Name, Texts.Spanish);
                 default:
                     return line.Name + ": " + line.Text;
             }

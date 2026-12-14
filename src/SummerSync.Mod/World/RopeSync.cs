@@ -441,7 +441,7 @@ namespace SummerSync.Unity.World
                     LogCategory.Vehicle,
                     "Ropes: the local player's rope came off "
                     + (own.SnappedByWord ? "because another game said it snapped there"
-                        : broke ? "because its joint broke in this game (" + own.BrokeForce.ToString("0", CultureInfo.InvariantCulture) + " N)"
+                        : broke ? "because its joint broke in this game (" + (JointBreaks.Unlimited(own.BrokeForce) ? "no limit on its force" : "set to hold up to " + own.BrokeForce.ToString("0", CultureInfo.InvariantCulture) + " N") + ")"
                         : "(let go of, or one of its ends switched off)")
                     + ", " + Metres(own.Apart) + " between " + Label(own.Hook1) + " and " + Label(own.Hook2) + " for a rope of " + Metres(own.MaxMillimetres / 1000f)
                     + ", where the towing vehicle " + (own.TowerRunsHere ? "runs here" : "is another machine's copy") + ".");
@@ -1158,7 +1158,7 @@ namespace SummerSync.Unity.World
             System.Action<float> broke = Broke;
             if (broke != null)
             {
-                broke(breakForce);
+                broke(JointBreaks.Limit(breakForce));
             }
         }
     }

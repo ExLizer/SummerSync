@@ -316,6 +316,7 @@ namespace SummerSync.Unity.Vehicles
 
             UpdateNearest();
             UpdateContacts(now);
+            ReachOfCopies();
             UpdateHeads(now);
             UnbuckleAfterDeath(now);
             for (int i = 0; i < tracked.Count; i++)
@@ -431,6 +432,27 @@ namespace SummerSync.Unity.Vehicles
         {
             Tracked vehicle = Find(vehicleId);
             return vehicle != null && vehicle.Body != null && vehicle.Shared.Role == BodyRole.Simulate;
+        }
+
+        // A copy of another machine's vehicle that has its own physics here (within reach of a vehicle simulated here) runs into
+        // what is kinematic here like a vehicle simulated here does: what another machine simulates within its reach touches
+        // nothing here either (ObjectPresenter, FighterSync). In a guest's game the copy of the host's Satsuma, given its physics
+        // beside the tractor the guest drove, ran at 10 m/s into the kinematic copies of the beer case, the shopping bags and
+        // the jerrycan that rode in it, and was thrown at 74 m/s with 111 rad/s. Set after the contacts of this frame: a copy is
+        // given its physics before the next step of physics, and so must be what is in its way.
+        private void ReachOfCopies()
+        {
+            for (int i = 0; i < tracked.Count; i++)
+            {
+                Tracked copy = tracked[i];
+
+                // Unity's null check is also true for a destroyed object.
+                if (copy.Body != null && copy.InContact && !copy.Body.isKinematic)
+                {
+                    copy.SetReach(true, ReachMargin + (copy.Body.velocity.magnitude * ReachSeconds));
+                    simulatesAny = true;
+                }
+            }
         }
 
         /// <summary>
@@ -763,7 +785,10 @@ namespace SummerSync.Unity.Vehicles
             return aboard;
         }
 
-        /// <summary>Whether this machine runs the physics of any shared vehicle right now.</summary>
+        /// <summary>
+        /// Whether this machine runs the physics of any shared vehicle right now: one it simulates, or a copy of another
+        /// machine's that has its own physics here (within reach of one it simulates).
+        /// </summary>
         public bool SimulatesAny
         {
             get { return simulatesAny; }
@@ -1650,6 +1675,11 @@ namespace SummerSync.Unity.Vehicles
                 handOvers++;
             }
 
+            // A step that throws it in the watch after the hand-over is not a crash: it is put back (ThrowBackIfThrown), and
+            // nothing comes off it on the way, its driver's head included. That joint broken, the game kills the driver: a guest
+            // who took the wheel of a parked car died 0.06 s later, the car thrown at 21.5 m/s and put back right after.
+            vehicle.HoldThroughWatch();
+
             motion = default(BodyMotion);
             bool awake = false;
 
@@ -2346,6 +2376,7 @@ namespace SummerSync.Unity.Vehicles
 
                 Vector3 velocity = Body.velocity;
                 float forward = Vector3.Dot(velocity, Root.forward);
+                WatchStuck(seconds);
                 if (forward < minSpeed)
                 {
                     return;
@@ -2797,6 +2828,24 @@ namespace SummerSync.Unity.Vehicles
                     PutAstrayPartsBack();
                 }
 
+                HoldJoints();
+            }
+
+            /// <summary>
+            /// In the watch after a hand-over, in every frame after the game's own: its parts' joints still do not break. The
+            /// game writes how hard some of them hold on every frame (the driver's head: 300 N, from the drive trigger's
+            /// "HeadForce"), so keeping them as they were when it was followed holds only until the game's next frame.
+            /// </summary>
+            public void HoldThroughWatch()
+            {
+                if (partsHeldThroughWatch)
+                {
+                    HoldJoints();
+                }
+            }
+
+            private void HoldJoints()
+            {
                 bool pushing = pushed != null && Time.time < pushedUntil;
                 for (int i = 0; i < partJoints.Count; i++)
                 {

@@ -34,6 +34,7 @@ namespace SummerSync.Unity.Net
         public SteamLobby(Logger log)
         {
             this.log = log;
+            HostVersion = string.Empty;
             created = CallResult<LobbyCreated_t>.Create(OnCreated);
             joined = CallResult<LobbyEnter_t>.Create(OnJoinResult);
             entered = Callback<LobbyEnter_t>.Create(OnEntered);
@@ -50,10 +51,19 @@ namespace SummerSync.Unity.Net
         /// <summary>Creating the lobby failed: the reason.</summary>
         public event Action<string> CreateFailed;
 
+        /// <summary>Steam did not let this game into a friend's lobby: its answer as its enum names it, or the mod's words.</summary>
+        public event Action<string> EnterFailed;
+
         /// <summary>Somebody entered or left the lobby we are in.</summary>
         public event Action MembersChanged;
 
         public ulong LobbyId { get; private set; }
+
+        /// <summary>
+        /// The build of SummerSync that created the friend's lobby last entered (its lobby data), kept after leaving it for the
+        /// words of a refusal; empty if it said none.
+        /// </summary>
+        public string HostVersion { get; private set; }
 
         public bool InLobby
         {
@@ -78,6 +88,7 @@ namespace SummerSync.Unity.Net
         public void Join(ulong lobbyId)
         {
             expecting = true;
+            HostVersion = string.Empty;
 
             // The answer is listened for both ways: this old Steamworks documents it as the result of the call,
             // and it is also known to arrive as a plain callback. Whichever comes first is used.
@@ -192,8 +203,14 @@ namespace SummerSync.Unity.Net
         {
             if (ioFailure)
             {
+                bool waited = expecting;
                 expecting = false;
                 log.Error(LogCategory.Net, "Could not enter the Steam lobby: Steam I/O failure.");
+                if (waited)
+                {
+                    Raise(EnterFailed, "Steam I/O failure");
+                }
+
                 return;
             }
 
@@ -209,8 +226,16 @@ namespace SummerSync.Unity.Net
 
             if (result.m_EChatRoomEnterResponse != (uint)EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess)
             {
+                // The answer comes twice (callback and call result): the player is told once.
+                bool waited = expecting;
                 expecting = false;
-                log.Error(LogCategory.Net, "Could not enter Steam lobby " + result.m_ulSteamIDLobby + ": " + (EChatRoomEnterResponse)result.m_EChatRoomEnterResponse + ".");
+                string response = ((EChatRoomEnterResponse)result.m_EChatRoomEnterResponse).ToString();
+                log.Error(LogCategory.Net, "Could not enter Steam lobby " + result.m_ulSteamIDLobby + ": " + response + ".");
+                if (waited)
+                {
+                    Raise(EnterFailed, response);
+                }
+
                 return;
             }
 
@@ -230,8 +255,9 @@ namespace SummerSync.Unity.Net
                 return;
             }
 
-            // Only a hint for the log: the handshake with the host is what decides, and explains, a mismatch.
+            // A hint for the log, and for the words of a refusal: the handshake with the host is what decides a mismatch.
             string hostVersion = SteamMatchmaking.GetLobbyData(new CSteamID(LobbyId), VersionKey);
+            HostVersion = hostVersion ?? string.Empty;
             if (string.IsNullOrEmpty(hostVersion))
             {
                 log.Warning(LogCategory.Net, "The lobby carries no SummerSync version. It may belong to another mod.");

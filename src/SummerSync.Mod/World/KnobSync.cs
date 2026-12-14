@@ -450,6 +450,20 @@ namespace SummerSync.Unity.World
                 return;
             }
 
+            // A windscreen the local player's death broke here, on a vehicle they are not in: the game's death breaks every
+            // windscreen of its world, and the others' vehicles keep theirs. Put back as the session has it, not told.
+            if (described.Remakes && vehicles.BrokenByLocalDeath(knob.Root, now))
+            {
+                knob.Pending = true;
+                knob.ApplyAt = now;
+                knob.Tries = 0;
+                log.Info(
+                    LogCategory.Fsm,
+                    "The " + knob.Label + " went to " + local + " here as the local player died, in a vehicle they are not in: not told, put back at " + shared
+                    + " as the session has it.");
+                return;
+            }
+
             // The local player turned it.
             for (int bit = 0; bit < described.Bits; bit++)
             {

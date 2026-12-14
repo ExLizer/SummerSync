@@ -13,8 +13,9 @@ namespace SummerSync.Unity.Players
     /// <summary>
     /// The window where the local player chooses which of the game's people they look like to the others
     /// (<see cref="Wardrobe"/>: the person turning slowly, and a grid of everyone's faces). It opens by itself the first
-    /// time the player is in the game world in a session, with F7 at any time, and in the main menu with CHARACTER in the
-    /// menu's column (there, the player's figure in a lobby changes as the choice moves).
+    /// time the player is in the game world in a session, once the people of that world are kept (<see cref="LookCapture"/>),
+    /// with F7 at any time, and in the main menu with CHARACTER in the menu's column (there, the player's figure in a lobby
+    /// changes as the choice moves).
     ///
     /// Its second page dresses the person: a piece of the catalog on the head and on the face (<see cref="OutfitCatalog"/>),
     /// and the shirt the player draws (<see cref="ShirtPainter"/>), seen on the turning person as they are chosen.
@@ -24,8 +25,9 @@ namespace SummerSync.Unity.Players
     /// head of each person can be set straight.
     ///
     /// The picture is a copy of the person far above the player, on a layer of its own that only a camera of its
-    /// own looks at, drawn into a texture. While the window is open the cursor is free and the game's mouse look
-    /// (the components "MouseLook" of the player and of the camera, docs/GAME_NOTES.md) is held.
+    /// own looks at, drawn into a texture. While the window is open the cursor is free, and the game's mouse look
+    /// (the components "MouseLook" of the player and of the camera, docs/GAME_NOTES.md) and its keyboard
+    /// (<see cref="ChatInput"/>) are held.
     /// </summary>
     internal sealed class CharacterPicker
     {
@@ -167,6 +169,10 @@ namespace SummerSync.Unity.Players
                 HoldTheGame(true);
             }
 
+            // The window reads Esc, Enter and the arrows itself; the game must not read them too: in the world the Esc that
+            // closes the window would open the game's Esc menu, and in the main menu the game's Esc closes the game.
+            ChatInput.PickerHolding = true;
+
             log.Info(LogCategory.Player, "The character window is open " + (menuMode ? "in the main menu" : "(picture on layer " + layer + ")") + ".");
             return true;
         }
@@ -180,6 +186,10 @@ namespace SummerSync.Unity.Players
             }
 
             open = false;
+
+            // Let go at once: the keys that close it (Esc, Enter) are read late in the frame, after the game's own reading of
+            // them, which was still held.
+            ChatInput.PickerHolding = false;
             painter.Close();
             if (choose)
             {
@@ -813,8 +823,9 @@ namespace SummerSync.Unity.Players
                 mainCamera = null;
             }
 
-            // Closed because the world went away, the cursor stays the menu's.
-            if (Application.loadedLevelName == "GAME")
+            // Closed because the world went away, the cursor stays the menu's; and over a menu of the game's own (its Esc
+            // menu, open before the window), the game keeps it free.
+            if (Application.loadedLevelName == "GAME" && !inMenuBefore)
             {
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;

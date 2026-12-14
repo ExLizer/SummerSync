@@ -46,6 +46,12 @@ namespace SummerSync.Unity.Players
             this.manager = manager;
         }
 
+        /// <summary>
+        /// Whether the people of the world loaded now were looked at: each look not kept before and whose person this world
+        /// has is in <see cref="LookStore.Current"/> (it is written to the file a few frames later, with the pieces).
+        /// </summary>
+        public bool LooksTaken { get; private set; }
+
         /// <summary>Once per frame. <paramref name="localPlayer"/> is the player's root object, or null with no game world.</summary>
         public void LateUpdate(double now, Transform localPlayer)
         {
@@ -58,7 +64,10 @@ namespace SummerSync.Unity.Players
                 done = false;
                 changed = false;
                 lookingAgain = false;
+                LooksTaken = false;
             }
+
+            LookStore.Taking = world != null && !LooksTaken;
 
             // A piece whose wearer comes later (the bus driver, the police) is looked for again now and then.
             if (done && world != null && now >= piecesAgainAt && LookStore.Current != null && LookStore.Current.Accessories.Count < OutfitCatalog.Pieces.Length)
@@ -111,6 +120,9 @@ namespace SummerSync.Unity.Players
 
                 return;
             }
+
+            LooksTaken = true;
+            LookStore.Taking = false;
 
             // Then the pieces players can wear, one a frame, among those not kept yet.
             while (nextPiece < OutfitCatalog.Pieces.Length && cache.FindAccessory(nextPiece) != null)
@@ -659,6 +671,9 @@ namespace SummerSync.Unity.Players
         private const string FileName = "looks.cache";
         private static bool loaded;
         private static LookCache current;
+
+        /// <summary>Whether a world is loaded whose people are still to be looked at (a few seconds after it loads).</summary>
+        public static bool Taking { get; set; }
 
         /// <summary>The mod's list of looks, by name: a cache made for another list is made again.</summary>
         public static string ListShape

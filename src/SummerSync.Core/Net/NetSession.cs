@@ -569,11 +569,11 @@ namespace SummerSync.Core.Net
 
             if (protocol != Protocol.Version)
             {
-                Reject(peer, clientSalt, name, DisconnectReason.ProtocolMismatch, "Host speaks protocol " + Protocol.Version + ", you speak " + protocol + ".", modVersion);
+                Reject(peer, clientSalt, name, DisconnectReason.ProtocolMismatch, JoinRefusalText.ProtocolRefusal(Protocol.Version, protocol, config.ModVersion), modVersion);
             }
             else if (modVersion != config.ModVersion)
             {
-                Reject(peer, clientSalt, name, DisconnectReason.ModVersionMismatch, "Host runs SummerSync " + config.ModVersion + ", you run " + modVersion + ". Every player needs the same build of the mod.", modVersion);
+                Reject(peer, clientSalt, name, DisconnectReason.ModVersionMismatch, JoinRefusalText.ModRefusal(config.ModVersion, modVersion), modVersion);
             }
             else if (gameVersion != config.GameVersion)
             {

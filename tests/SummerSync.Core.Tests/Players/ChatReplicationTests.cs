@@ -77,6 +77,24 @@ public class ChatReplicationTests
     }
 
     [Fact]
+    public void A_guest_who_drops_out_is_lost_on_the_host_and_gone_for_the_others()
+    {
+        var net = new SessionNet();
+        var host = new Chatter(net.Host);
+        var ana = new Chatter(net.AddClient("Ana"));
+        net.Run(2);
+        SessionNet.Node betoNode = net.AddClient("Beto");
+        net.Run(2);
+
+        // Nothing comes from Beto any more: the host times him out; Ana learns it only from the list of players.
+        net.Vanish(betoNode);
+        net.Run(12);
+
+        Assert.Equal(new[] { "Joined Ana", "Joined Beto", "Lost Beto" }, host.Lines);
+        Assert.Equal(new[] { "Present Host", "Joined Beto", "Left Beto" }, ana.Lines);
+    }
+
+    [Fact]
     public void A_line_is_one_line_of_plain_text_cut_to_its_length()
     {
         Assert.Equal("a b c", ChatReplication.Clean("  a\tb\nc \r\n"));

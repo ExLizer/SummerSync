@@ -387,7 +387,9 @@ namespace SummerSync.Unity.Vehicles
                 string speed = Body == null ? "?" : Body.velocity.magnitude.ToString("0.#", CultureInfo.InvariantCulture);
                 log.Info(
                     LogCategory.Vehicle,
-                    "'" + part + "' of '" + Root.name + "' came off a joint at " + force.ToString("0", CultureInfo.InvariantCulture) + " N, on a machine that "
+                    "'" + part + "' of '" + Root.name + "' came off a joint "
+                    + (SummerSync.Core.Vehicles.JointBreaks.Unlimited(force) ? "with no limit on its force (it gave to a twist)" : "set to hold up to " + force.ToString("0", CultureInfo.InvariantCulture) + " N")
+                    + ", on a machine that "
                     + (Following ? "follows the vehicle (" + (InContact ? "a copy with its own physics" : "kinematic") + (Ridden ? ", the local player aboard" : string.Empty) + ")" : "simulates it")
                     + ", at " + speed + " m/s, " + (lastStep.magnitude * 50f).ToString("0.#", CultureInfo.InvariantCulture) + " m/s in its last step"
                     + (breaksSaid == BreaksLogged ? " (no more of these lines for it)." : "."));
@@ -425,6 +427,7 @@ namespace SummerSync.Unity.Vehicles
     /// <summary>Tells <see cref="VehiclePresenter"/> when a joint of the part it is on breaks.</summary>
     internal sealed class JointBreakProbe : MonoBehaviour
     {
+        /// <summary>Called with the break force the joint had (how hard it was set to hold), read back from Unity's message.</summary>
         public System.Action<float> Broke;
 
         private void OnJointBreak(float breakForce)
@@ -432,7 +435,7 @@ namespace SummerSync.Unity.Vehicles
             System.Action<float> broke = Broke;
             if (broke != null)
             {
-                broke(breakForce);
+                broke(SummerSync.Core.Vehicles.JointBreaks.Limit(breakForce));
             }
         }
     }

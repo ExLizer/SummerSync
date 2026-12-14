@@ -374,6 +374,7 @@ namespace SummerSync.Unity.World
             int seat;
             Vector3 at;
             vehicles.WhereLocalPlayerIs(out vehicle, out seat, out at);
+            vehicles.NoteDeathStarts(clock);
             dyingWhere = vehicle != 0 ? "in vehicle " + vehicle + (seat == DriverSeat ? ", at the wheel" : seat > 0 ? ", seat " + seat : ", standing") : "on foot";
             log.Info(
                 LogCategory.Player,

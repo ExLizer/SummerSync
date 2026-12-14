@@ -87,7 +87,8 @@ namespace SummerSync.Unity.Vehicles
                 // moves it, and their body inside it would push it. A copy whose colliders are on bodies held kinematic (the
                 // boat) has nothing to give way with.
                 bool near = false;
-                if (simulatesAny && copy.Placed && !copy.Ridden && copy != seatedIn && !copy.HasHeldBodies && copy.Shared.Role == BodyRole.Follow)
+                copy.ContactAllowed = copy.Placed && !copy.Ridden && copy != seatedIn && !copy.HasHeldBodies && copy.Shared.Role == BodyRole.Follow;
+                if (simulatesAny && copy.ContactAllowed)
                 {
                     OrientedBox other = copy.Box(0f);
                     for (int j = 0; j < tracked.Count && !near; j++)
@@ -107,6 +108,51 @@ namespace SummerSync.Unity.Vehicles
                 if (near)
                 {
                     copy.NearUntil = now + ContactLinger;
+                }
+            }
+
+            // A copy held to another copy by a joint (the flatbed on the tractor's hitch) has its own physics only together with
+            // it: a body with its own physics held to a kinematic copy is pulled to wherever the copy is put, and the copy
+            // gives nothing back. In a host's game the guest's tractor, given its physics beside a car the host simulated while
+            // the flatbed on its hitch stayed a kinematic copy, shook and rolled up to 39 degrees off for two minutes while
+            // the guest had it standing still, and tore its door off. If the other one cannot have its own physics here,
+            // neither has this one.
+            for (int i = 0; i < tracked.Count; i++)
+            {
+                Tracked copy = tracked[i];
+                if (copy.Body == null || !copy.Following)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < tracked.Count; j++)
+                {
+                    Tracked other = tracked[j];
+                    if (other == copy || other.Body == null || !other.Following || !copy.JoinedTo(other))
+                    {
+                        continue;
+                    }
+
+                    if (!copy.ContactAllowed || !other.ContactAllowed)
+                    {
+                        copy.NearUntil = 0.0;
+                        other.NearUntil = 0.0;
+                    }
+                    else
+                    {
+                        double until = System.Math.Max(copy.NearUntil, other.NearUntil);
+                        copy.NearUntil = until;
+                        other.NearUntil = until;
+                    }
+                }
+            }
+
+            for (int i = 0; i < tracked.Count; i++)
+            {
+                Tracked copy = tracked[i];
+                if (copy.Body == null || !copy.Following)
+                {
+                    continue;
                 }
 
                 bool wanted = now < copy.NearUntil || Time.fixedTime < copy.LooseUntil;
@@ -289,8 +335,41 @@ namespace SummerSync.Unity.Vehicles
             private float contactSpeedMost;
             private float nextContactSay;
 
+            // The joints on its body (the flatbed's hitch is one on its root), looked for again now and then.
+            private Joint[] ownJoints;
+            private float ownJointsLook;
+
             /// <summary>Whether this copy has its own physics because a vehicle simulated here is within reach.</summary>
             public bool InContact { get; private set; }
+
+            /// <summary>This frame: whether it may have its own physics here at all (nobody here rides it, it has been placed).</summary>
+            public bool ContactAllowed { get; set; }
+
+            /// <summary>Whether a joint on its body or on the other vehicle's holds the two together (a trailer on its hitch).</summary>
+            public bool JoinedTo(Tracked other)
+            {
+                return Holds(other.Body) || other.Holds(Body);
+            }
+
+            private bool Holds(Rigidbody body)
+            {
+                if (ownJoints == null || Time.time >= ownJointsLook)
+                {
+                    ownJointsLook = Time.time + JointLookEvery;
+                    ownJoints = Body.GetComponents<Joint>();
+                }
+
+                for (int i = 0; i < ownJoints.Length; i++)
+                {
+                    // Unity's null check is also true for a destroyed object.
+                    if (ownJoints[i] != null && ownJoints[i].connectedBody == body)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
 
             /// <summary>Until when (the session's clock) it counts as within reach of a vehicle simulated here.</summary>
             public double NearUntil { get; set; }

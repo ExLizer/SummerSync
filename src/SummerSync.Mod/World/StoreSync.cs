@@ -59,6 +59,11 @@ namespace SummerSync.Unity.World
             "Pissed", "Load", "State 5", "Save data", string.Empty,
         };
 
+        // Where the till goes when its "PissedOff" is set (peeing on Teimo or near him sets it, in this game only):
+        // "Fuck off!", and no way out but the game's save (which sends it to "Load"); "PissedOff" stays set, so the next product
+        // taken off the shelf or put back sends it there again. Only a world loaded again lets this game pay (docs/GAME_NOTES.md).
+        private const string PissedState = "Pissed";
+
         private readonly Logger log;
         private readonly NetworkManager manager;
         private readonly List<Product> products = new List<Product>();
@@ -74,6 +79,7 @@ namespace SummerSync.Unity.World
         private bool found;
         private bool searchReported;
         private bool waitReported;
+        private bool pissedSaid;
 
         private PlayMakerFSM till;
         private FsmFloat priceTotal;
@@ -122,6 +128,7 @@ namespace SummerSync.Unity.World
                 found = false;
                 searchReported = false;
                 waitReported = false;
+                pissedSaid = false;
                 nextSearch = now;
             }
 
@@ -151,6 +158,31 @@ namespace SummerSync.Unity.World
             }
 
             Watch();
+            WatchPissed();
+        }
+
+        // Said once each time it happens: a player who cannot pay any more reports the shop as broken.
+        private void WatchPissed()
+        {
+            bool pissed = till.ActiveStateName == PissedState;
+            if (pissed == pissedSaid)
+            {
+                return;
+            }
+
+            pissedSaid = pissed;
+            if (pissed)
+            {
+                log.Info(
+                    LogCategory.Fsm,
+                    "Shop: Teimo will not sell to this game's player: the till here went to '" + PissedState + "' (its 'PissedOff' is set, which the game does "
+                    + "when its player pees on Teimo or near him) and goes back there until the world loads again. Nothing can be paid in this game; "
+                    + "the others' tills are their own.");
+            }
+            else
+            {
+                log.Info(LogCategory.Fsm, "Shop: the till here left '" + PissedState + "' (now '" + till.ActiveStateName + "').");
+            }
         }
 
         private void Search()
