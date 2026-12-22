@@ -592,3 +592,46 @@ public class ClockSyncTests
         Assert.Equal(50, sampler.PerSecond, 6);
     }
 }
+
+/// <summary>What the transport itself gets wrong.</summary>
+public class NetSessionTransportSizeTests
+{
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(int.MaxValue)]
+    public void A_datagram_of_a_size_no_buffer_holds_is_counted_and_ends_nothing(int size)
+    {
+        var network = new LoopbackNetwork();
+        var transport = new WrongSizeTransport(network.CreateEndpoint(1)) { Next = size };
+        var session = new NetSession(transport, new SessionConfig { ModVersion = "0.1.0", GameVersion = "5.0.0f4/1" }, new Logger());
+        session.StartHost("Host");
+
+        session.Update(0.1);
+        session.Update(0.2);
+
+        Assert.Equal(SessionRole.Host, session.Role);
+        Assert.Equal(1, session.MalformedDatagrams);
+    }
+
+    private sealed class WrongSizeTransport(ITransport inner) : ITransport
+    {
+        public int? Next { get; set; }
+
+        public int MaxDatagramSize => inner.MaxDatagramSize;
+
+        public void Send(ulong peer, byte[] data, int count) => inner.Send(peer, data, count);
+
+        public bool Receive(byte[] buffer, out int count, out ulong peer)
+        {
+            if (Next is int size)
+            {
+                Next = null;
+                count = size;
+                peer = 77;
+                return true;
+            }
+
+            return inner.Receive(buffer, out count, out peer);
+        }
+    }
+}

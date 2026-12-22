@@ -68,7 +68,9 @@ Playing
   tractor's roof is a seat too: stand beside or behind the tractor.
 - Permanent death: on the host's save card, "Permanent death: YES/NO". With it
   off, a player who dies wakes up at home.
-- Only the host saves the world. Going back to the main menu ends the session.
+- Saving: use a toilet, as always. In a session it saves the host's world
+  without leaving it, and a guest can do it too. If the host goes back to the
+  main menu, the session ends for everyone.
 
 
 Settings (Mods > SummerSync)
@@ -91,10 +93,6 @@ must have the same build: the same zip.
 
 Known issues
 ------------
-- The pub's fighter and drunks are still each player's own.
-- Saving the game takes you back to the main menu, as it always does, and ends
-  the session for everyone. While it saves the game stops answering for about
-  10 seconds (Windows may say "Not responding"): wait, do not close it.
 - Loading screens: everyone waits in the main menu while the host's world
   arrives; going back to the menu ends the session.
 - Compatibility with other mods has not been tested.

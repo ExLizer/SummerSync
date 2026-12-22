@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "junkyard",
+  "root": "REPAIRSHOP",
+  "path": "JunkYardJob",
+  "values": [
+    { "path": "", "fsm": "Distance", "variable": "JunkCar1Delivered", "kind": "said" },
+    { "path": "", "fsm": "Distance", "variable": "JunkCar2Delivered", "kind": "said" },
+    { "path": "", "fsm": "Distance", "variable": "JunkCar3Delivered", "kind": "said" },
+    { "path": "", "fsm": "Distance", "variable": "JunkCar4Delivered", "kind": "said" },
+    { "path": "/REPAIRSHOP/LOD/Office/Fleetari", "fsm": "Work", "variable": "JunkCar1", "kind": "said" },
+    { "path": "/REPAIRSHOP/LOD/Office/Fleetari", "fsm": "Work", "variable": "JunkCar2", "kind": "said" },
+    { "path": "/REPAIRSHOP/LOD/Office/Fleetari", "fsm": "Work", "variable": "JunkCar3", "kind": "said" },
+    { "path": "/REPAIRSHOP/LOD/Office/Fleetari", "fsm": "Work", "variable": "JunkCar4", "kind": "said" }
+  ],
+  "actives": [{ "path": "/REPAIRSHOP/JunkYardJob/PayMoney", "said": true }]
+}

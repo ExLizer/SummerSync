@@ -881,6 +881,27 @@ namespace SummerSync.Unity.Players
             return null;
         }
 
+        /// <summary>
+        /// Who is tried in place of that look where it cannot be shown, the <paramref name="nth"/> of them from 0, or null after
+        /// the last: first those of its kind (a man for a man), then the rest. The same order in every game.
+        /// </summary>
+        public static Look StandIn(Look look, int nth)
+        {
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 1; i < All.Length; i++)
+                {
+                    Look other = All[(look.Index + i) % All.Length];
+                    if ((other.Woman == look.Woman) == (pass == 0) && nth-- == 0)
+                    {
+                        return other;
+                    }
+                }
+            }
+
+            return null;
+        }
+
         public static Look At(int index)
         {
             return index >= 0 && index < All.Length ? All[index] : null;

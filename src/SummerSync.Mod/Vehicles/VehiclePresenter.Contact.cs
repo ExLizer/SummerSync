@@ -69,6 +69,14 @@ namespace SummerSync.Unity.Vehicles
         // Steps of plain following after a jolt before the step a copy is moved at counts as its speed.
         private const int StepsAfterJolt = 3;
 
+        // A copy whose last steps were a jump starts its physics once it has taken those plain steps, or after this long: what
+        // is left of the jump is made up in the next steps, and its parts still swing from it.
+        private const double ContactWaitMost = 0.5;
+
+        // A part this far from its place on a copy that starts its physics, or is put where its owner has it, is put back on
+        // it: the joint would do it in one step and throw the vehicle.
+        private const float ContactPartAstray = 0.1f;
+
         // How often a copy with its own physics says how it followed its owner.
         private const float ContactSayEvery = 5f;
 
@@ -156,8 +164,23 @@ namespace SummerSync.Unity.Vehicles
                 }
 
                 bool wanted = now < copy.NearUntil || Time.fixedTime < copy.LooseUntil;
+                if (!wanted || copy.InContact)
+                {
+                    copy.WantedSince = double.NaN;
+                }
+
                 if (wanted && !copy.InContact)
                 {
+                    if (double.IsNaN(copy.WantedSince))
+                    {
+                        copy.WantedSince = now;
+                    }
+
+                    if (now - copy.WantedSince < ContactWaitMost && !SteadyWithJoined(copy))
+                    {
+                        continue;
+                    }
+
                     copy.BeginContact(Time.fixedDeltaTime, OnCopyHit);
                     Watch(copy, "a copy of another machine's, within reach of a vehicle simulated here");
                 }
@@ -173,6 +196,26 @@ namespace SummerSync.Unity.Vehicles
                     }
                 }
             }
+        }
+
+        // Whether the copy, and every copy a joint holds to it, was not put somewhere or moved by a jump in its last steps.
+        private bool SteadyWithJoined(Tracked copy)
+        {
+            for (int i = 0; i < tracked.Count; i++)
+            {
+                Tracked other = tracked[i];
+                if (other.Body == null || !other.Following || other.Steady)
+                {
+                    continue;
+                }
+
+                if (other == copy || copy.JoinedTo(other))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static bool SimulatedHere(Tracked vehicle)
@@ -230,8 +273,7 @@ namespace SummerSync.Unity.Vehicles
                 }
 
                 copy.NotePut("a copy with its own physics far off its owner's place");
-                copy.Root.position = position;
-                copy.Root.rotation = rotation;
+                copy.PutInContact(position, rotation, ownerVelocity);
                 body.velocity = ownerVelocity;
                 body.angularVelocity = ownerSpin;
                 copy.NoteStep(Vector3.zero);
@@ -239,6 +281,7 @@ namespace SummerSync.Unity.Vehicles
             }
 
             Vector3 wanted = (position - body.position) / step;
+            copy.SpeedPartsUp(ownerVelocity);
             body.velocity = ownerVelocity + Vector3.ClampMagnitude(wanted - ownerVelocity, MaxCorrection);
             body.angularVelocity = ownerSpin + Vector3.ClampMagnitude(Spin(body.rotation, rotation, step) - ownerSpin, MaxTurnCorrection);
             copy.Speed = Vector3.Dot(ownerVelocity, rotation * Vector3.forward);
@@ -319,10 +362,9 @@ namespace SummerSync.Unity.Vehicles
             private RigidbodyInterpolation contactInterpolation;
             private bool targetKnown;
             private Vector3 lastTarget;
-            private bool ownerKnown;
-            private Vector3 ownerVelocity;
+            private readonly OwnerSpeed ownerSpeed = new OwnerSpeed(MaxSteppedSpeed);
             private Vector3 ownerSpin;
-            private int ownerJumps;
+            private Vector3 partsSpeed;
             private Quaternion lastTargetTurn;
             private int contacts;
             private int turnedBack;
@@ -369,6 +411,15 @@ namespace SummerSync.Unity.Vehicles
                 }
 
                 return false;
+            }
+
+            /// <summary>Since when (the session's clock) it waits for its own physics; not a number while it does not.</summary>
+            public double WantedSince { get; set; } = double.NaN;
+
+            /// <summary>Standing still, or moved by plain steps since it was last put somewhere.</summary>
+            public bool Steady
+            {
+                get { return AtRest || StepsSinceJolt >= StepsAfterJolt; }
             }
 
             /// <summary>Until when (the session's clock) it counts as within reach of a vehicle simulated here.</summary>
@@ -422,8 +473,6 @@ namespace SummerSync.Unity.Vehicles
 
                 InContact = true;
                 targetKnown = false;
-                ownerKnown = false;
-                ownerJumps = 0;
                 LooseUntil = 0f;
                 turnedBack = 0;
                 contacts++;
@@ -446,6 +495,10 @@ namespace SummerSync.Unity.Vehicles
                 Vector3 moving = step > 0f && StepsSinceJolt >= StepsAfterJolt ? lastStep / step : Vector3.zero;
                 Body.velocity = moving.sqrMagnitude > MaxContactSpeed * MaxContactSpeed ? Vector3.zero : moving;
                 Body.angularVelocity = Vector3.zero;
+                ownerSpeed.Start(Body.velocity.x, Body.velocity.y, Body.velocity.z);
+                ownerSpin = Vector3.zero;
+                partsSpeed = Body.velocity;
+                PutPartsBackNow(null, ContactPartAstray);
                 Body.WakeUp();
                 log.Info(
                     LogCategory.Vehicle,
@@ -502,6 +555,56 @@ namespace SummerSync.Unity.Vehicles
                 }
             }
 
+            /// <summary>
+            /// Puts the copy, with its own physics on, where its owner has it: its parts go with it, on their places and at its
+            /// speed. With the body interpolated, what is drawn (and the parts below it) is up to a step behind the body.
+            /// </summary>
+            public void PutInContact(Vector3 position, Quaternion rotation, Vector3 velocity)
+            {
+                RigidbodyInterpolation smooth = Body.interpolation;
+                Body.interpolation = RigidbodyInterpolation.None;
+                Root.position = position;
+                Root.rotation = rotation;
+                PutPartsBackNow(null, ContactPartAstray);
+                Body.interpolation = smooth;
+                partsSpeed = velocity;
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    Rigidbody part = parts[i];
+
+                    // Unity's null check is also true for a destroyed object.
+                    if (part != null && !part.isKinematic && part.gameObject.activeInHierarchy)
+                    {
+                        part.velocity = velocity;
+                        part.angularVelocity = Vector3.zero;
+                    }
+                }
+            }
+
+            /// <summary>
+            /// The copy is about to go at another speed at once: its parts too, not dragged there by their joints.
+            /// </summary>
+            public void SpeedPartsUp(Vector3 velocity)
+            {
+                Vector3 change = velocity - partsSpeed;
+                partsSpeed = velocity;
+                if (change.sqrMagnitude < LooseSpeed * LooseSpeed)
+                {
+                    return;
+                }
+
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    Rigidbody part = parts[i];
+
+                    // Unity's null check is also true for a destroyed object.
+                    if (part != null && !part.isKinematic && part.gameObject.activeInHierarchy)
+                    {
+                        part.velocity += change;
+                    }
+                }
+            }
+
             /// <summary>How many times, in this contact, the copy was put where its owner has it instead of driven there.</summary>
             public int ContactPuts { get; set; }
 
@@ -532,7 +635,7 @@ namespace SummerSync.Unity.Vehicles
                         + (contactOffSum / contactSteps).ToString("0.00", CultureInfo.InvariantCulture) + " m from where its owner has it on average and "
                         + contactOffMost.ToString("0.00", CultureInfo.InvariantCulture) + " m at most, turned " + (contactTurnSum / contactSteps).ToString("0.0", CultureInfo.InvariantCulture)
                         + " degrees on average and " + contactTurnMost.ToString("0", CultureInfo.InvariantCulture) + " at most, put there " + ContactPuts + " time(s); its owner moved it at up to " + contactSpeedMost.ToString("0.#", CultureInfo.InvariantCulture) + " m/s"
-                        + (ownerJumps > 0 ? "; " + ownerJumps + " jump(s) of its owner's states not taken as speed." : "."));
+                        + (ownerSpeed.Jumps > 0 ? "; " + ownerSpeed.Jumps + " jump(s) of its owner's states not taken as speed." : "."));
                 }
 
                 contactSteps = 0;
@@ -612,28 +715,17 @@ namespace SummerSync.Unity.Vehicles
             {
                 if (targetKnown && step > 0f)
                 {
-                    velocity = (position - lastTarget) / step;
-                    spin = Spin(lastTargetTurn, rotation, step);
-
-                    // A jump of the owner's states, not a speed: far too fast, or a gain no driving gives (a hitch, a late
-                    // state, the vehicle put somewhere by the game). It goes on as its owner moved it before; how far off
-                    // that leaves it is mended by the correction, or by putting it there.
-                    if (velocity.sqrMagnitude > MaxSteppedSpeed * MaxSteppedSpeed)
+                    // A jump of the owner's states is no speed (a hitch, a late state, the vehicle put somewhere by the game):
+                    // it goes on as its owner moved it before; how far off that leaves it is mended by the correction, or by
+                    // putting it there.
+                    Vector3 read = (position - lastTarget) / step;
+                    if (ownerSpeed.Take(read.x, read.y, read.z, step))
                     {
-                        velocity = Vector3.zero;
-                        spin = Vector3.zero;
-                        ownerJumps++;
-                    }
-                    else if (ownerKnown && OwnerSteps.IsJump(ownerVelocity.x, ownerVelocity.y, ownerVelocity.z, velocity.x, velocity.y, velocity.z, step))
-                    {
-                        velocity = ownerVelocity;
-                        spin = ownerSpin;
-                        ownerJumps++;
+                        ownerSpin = Spin(lastTargetTurn, rotation, step);
                     }
 
-                    ownerVelocity = velocity;
-                    ownerSpin = spin;
-                    ownerKnown = true;
+                    velocity = new Vector3((float)ownerSpeed.X, (float)ownerSpeed.Y, (float)ownerSpeed.Z);
+                    spin = ownerSpin;
                 }
                 else
                 {

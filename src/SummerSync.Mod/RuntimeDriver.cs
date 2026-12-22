@@ -69,6 +69,8 @@ namespace SummerSync.Unity
         private PubSync pub;
         private bool pubFailed;
         private WindowSync windows;
+        private WellSync wells;
+        private bool wellsFailed;
         private bool windowsFailed;
         private FishTrapSync fishTrap;
         private bool fishTrapFailed;
@@ -131,6 +133,8 @@ namespace SummerSync.Unity
         private TelevisionSync television;
         private bool televisionFailed;
         private SpeechSync speech;
+        private TorchSync torches;
+        private bool torchesFailed;
         private bool speechFailed;
         private Optimizer optimizer;
         private bool optimizerFailed;
@@ -1109,6 +1113,7 @@ namespace SummerSync.Unity
             lottery = new LotterySync(ModRuntime.Log, ModRuntime.Network.Manager);
             pub = new PubSync(ModRuntime.Log, ModRuntime.Network.Manager, objects);
             windows = new WindowSync(ModRuntime.Log, ModRuntime.Network.Manager);
+            wells = new WellSync(ModRuntime.Log, ModRuntime.Network.Manager);
             fishTrap = new FishTrapSync(ModRuntime.Log, ModRuntime.Network.Manager);
             present = new PresentSync(ModRuntime.Log, ModRuntime.Network.Manager, objects);
             wood = new WoodSync(ModRuntime.Log, ModRuntime.Network.Manager, objects);
@@ -1141,6 +1146,7 @@ namespace SummerSync.Unity
             berries = new BerrySync(ModRuntime.Log, ModRuntime.Network.Manager);
             television = new TelevisionSync(ModRuntime.Log, ModRuntime.Network.Manager);
             speech = new SpeechSync(ModRuntime.Log, ModRuntime.Network.Manager, players);
+            torches = new TorchSync(ModRuntime.Log, ModRuntime.Network.Manager, players);
             guests = new GuestSync(ModRuntime.Log, ModRuntime.Network.Manager);
             deaths = new DeathSync(ModRuntime.Log, ModRuntime.Network.Manager, vehicles, players);
             dents = new DentSync(ModRuntime.Log, ModRuntime.Network.Manager, vehicles);
@@ -1939,6 +1945,20 @@ namespace SummerSync.Unity
             }
             FrameMeter.Mark("windows.LateUpdate");
 
+            if (!wellsFailed)
+            {
+                try
+                {
+                    wells.LateUpdate(ModRuntime.Network.Now, localPlayer);
+                }
+                catch (Exception exception)
+                {
+                    wellsFailed = true;
+                    ModRuntime.Log.Error(LogCategory.Fsm, "Sharing the wells' pumps failed; each game pumps its own until the main menu loads again. " + exception);
+                }
+            }
+            FrameMeter.Mark("wells.LateUpdate");
+
             if (!fishTrapFailed)
             {
                 try
@@ -2549,6 +2569,20 @@ namespace SummerSync.Unity
                 }
             }
             FrameMeter.Mark("speech.LateUpdate");
+
+            if (!torchesFailed)
+            {
+                try
+                {
+                    torches.LateUpdate(ModRuntime.Network.Now, localPlayer);
+                }
+                catch (Exception exception)
+                {
+                    torchesFailed = true;
+                    ModRuntime.Log.Error(LogCategory.Player, "Showing the players' flashlights failed; they are not shown until the main menu loads again. " + exception);
+                }
+            }
+            FrameMeter.Mark("torches.LateUpdate");
 
             if (!televisionFailed)
             {

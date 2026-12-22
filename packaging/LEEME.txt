@@ -72,7 +72,9 @@ Cómo se juega
   atrás del tractor.
 - Muerte permanente: en la tarjeta de la partida del host, "Muerte permanente:
   SÍ/NO". Sin ella, el jugador que muere despierta en su casa.
-- Solo el host guarda el mundo. Volver al menú principal corta la sesión.
+- Guardar: en un inodoro, como siempre. En una sesión guarda el mundo del host
+  sin salir, y también lo puede hacer un invitado. Si el host vuelve al menú
+  principal, la sesión se corta para todos.
 
 
 Ajustes (Mods > SummerSync)
@@ -96,10 +98,6 @@ jugadores tienen que tener el mismo build: el mismo zip.
 
 Problemas conocidos
 -------------------
-- El peleador y los borrachos del pub siguen siendo de cada jugador.
-- Guardar la partida te lleva al menú principal, como siempre, y corta la
-  sesión para todos. Mientras guarda, el juego deja de responder unos 10
-  segundos (Windows puede decir "No responde"): esperá, no lo cierres.
 - Pantallas de carga: todos esperan en el menú principal mientras llega el
   mundo del host; volver al menú corta la sesión.
 - No se probó con otros mods.

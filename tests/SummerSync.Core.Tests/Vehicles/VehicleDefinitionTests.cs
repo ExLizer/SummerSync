@@ -166,6 +166,7 @@ public class VehicleDefinitionTests
 
         Assert.Null(moped.KeyVariable);
         Assert.False(moped.HasInterior);
+        Assert.False(moped.HasCargo);
         Assert.Null(moped.LightSwitchPath);
         Assert.Null(moped.PowerPath);
         Assert.Null(moped.StarterPath);
@@ -788,6 +789,22 @@ public class VehicleDefinitionTests
         // A lights section names a switch with its machine, or at least what the electricity switches on.
         var noMachine = Assert.Throws<FormatException>(() => VehicleDefinition.Parse(Van.Replace("\"switchMachine\": \"Use\", ", string.Empty)));
         Assert.Contains("without its state machine", noMachine.Message);
+    }
+
+    [Theory]
+    [InlineData("satsuma", -1.45f, 0.1f)]
+    [InlineData("ferndale", -2.3f, 0.4f)]
+    public void A_trunk_carries_things_and_no_riders(string name, float z, float y)
+    {
+        VehicleDefinition car = VehicleDefinition.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", "vehicles", name + ".json")));
+
+        Assert.True(car.HasCargo);
+        Assert.True(car.Cargo.Contains(0.3f, y, z, 0f));
+        Assert.False(car.Interior.Contains(0.3f, y, z, 0.25f, 0f));
+
+        // Not what lies on the ground under it, nor behind it.
+        Assert.False(car.Cargo.Contains(0.3f, y - 0.6f, z, 0f));
+        Assert.False(car.Cargo.Contains(0.3f, y, z - 1f, 0f));
     }
 
     [Fact]

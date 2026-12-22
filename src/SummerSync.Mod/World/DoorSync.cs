@@ -56,6 +56,11 @@ namespace SummerSync.Unity.World
     /// They are listed by the part, whether it is on the car or not, so that the list is the same on every machine
     /// while the car is being built: the part is the object the game's record of it names ("Database/…" machine
     /// "Data", <see cref="SatsumaParts"/>). Taken off, the game switches their machine off and nothing is shown.
+    /// The screw caps (dump of 2026-12-22) are listed with them: the machine "Screw" of an "OpenCap" on a vehicle or on one of
+    /// the Satsuma's parts turns the cap with the mouse wheel and ends in "State 2", which takes the cap's look away and
+    /// switches on what takes the fluid, or in "State 1", which does the opposite. Only some keep a boolean, so all are read
+    /// from whether the cap's look is there.
+    ///
     /// Its light switch is on the instrument panel, another such part, found by name (<see cref="PartFinder"/>).
     /// </summary>
     internal sealed partial class DoorSync
@@ -125,6 +130,19 @@ namespace SummerSync.Unity.World
 
         // How long after a hinged door was told to open or close the log says how it ended up.
         private const double SettleSeconds = 3.0;
+
+        // The screw caps (levels of fuel, coolant, brake and clutch fluid, oil): their machine, the state each way ends in,
+        // what holds the cap's look, what the cap opens, how far it is turned, and that turn when off and when tight. A cap has
+        // just been switched back on by the game for that long: its machine starts over closed, whatever it was.
+        private const string CapMachine = "Screw";
+        private const string CapOpenState = "State 2";
+        private const string CapCloseState = "State 1";
+        private const string CapMesh = "CapMesh";
+        private const string CapOpens = "FluidTrigger";
+        private const string CapTurn = "Rot";
+        private const float CapOff = 1f;
+        private const float CapTight = 359f;
+        private const double CapWakeSeconds = 1.0;
 
         private readonly Logger log;
         private readonly NetworkManager manager;
@@ -584,7 +602,12 @@ namespace SummerSync.Unity.World
                 return;
             }
 
-            if (door.Part != null && door.Vehicle != null)
+            if (door.IsCap && !WatchCap(door, index, now))
+            {
+                return;
+            }
+
+            if (door.Part != null && door.Vehicle != null && !door.IsCap)
             {
                 // The game gives an installed door its hinge, and takes it away with the door.
                 door.Hinge = door.Machine.transform.IsChildOf(door.Vehicle) ? HingeAbove(door.Machine.transform, door.Vehicle) : null;
@@ -655,6 +678,16 @@ namespace SummerSync.Unity.World
                 door.Deadline = now + FollowSeconds;
                 Loosen(door, now);
                 door.Machine.SendEvent(door.Wanted ? OpenEvent : CloseEvent);
+                if (door.IsCap)
+                {
+                    // As if it had been turned here: the wheel goes on from there.
+                    FsmFloat turn = door.Machine.FsmVariables.FindFsmFloat(CapTurn);
+                    if (turn != null)
+                    {
+                        turn.Value = door.Wanted ? CapOff : CapTight;
+                    }
+                }
+
                 return;
             }
 
@@ -676,6 +709,50 @@ namespace SummerSync.Unity.World
                         + door.Machine.ActiveStateName + "'). " + (door.OpenStates == null ? "Its state was set without the animation." : "It stays as it is here."));
                 }
             }
+        }
+
+        // A cap is on while its look is. Its machine starts over closed each time the game switches it on again (the vehicle
+        // near the player once more): that is not this player closing it, and it is put back as the session has it. False
+        // while there is nothing to tell or to show.
+        private bool WatchCap(Door door, int index, double now)
+        {
+            GameObject look = door.Look;
+            if (look == null)
+            {
+                FsmGameObject kept = door.Machine.FsmVariables.FindFsmGameObject(CapMesh);
+                look = kept == null ? null : kept.Value;
+                if (look == null)
+                {
+                    return false;
+                }
+
+                door.Look = look;
+            }
+
+            bool awake = door.Machine.enabled && door.Machine.gameObject.activeInHierarchy;
+            if (awake && !door.Awake)
+            {
+                door.SettledAt = now + CapWakeSeconds;
+            }
+
+            door.Awake = awake;
+            if (!awake || now < door.SettledAt)
+            {
+                return false;
+            }
+
+            door.Open.Value = !look.activeSelf;
+            if (door.SettledAt > 0.0)
+            {
+                door.SettledAt = 0.0;
+                bool shared = current.Get(index);
+                if (door.Open.Value != shared)
+                {
+                    Show(door, shared, now);
+                }
+            }
+
+            return true;
         }
 
         // Whether the door's machine is pushing it now: in one of its states with a torque action (the van's "Open door" and
@@ -969,7 +1046,28 @@ namespace SummerSync.Unity.World
                 for (int i = 0; i < machines.Length; i++)
                 {
                     PlayMakerFSM machine = machines[i];
-                    if (machine.FsmName != MachineName || PartAbove(machine.transform, partObjects) != part)
+                    if (PartAbove(machine.transform, partObjects) != part)
+                    {
+                        continue;
+                    }
+
+                    if (IsCap(machine))
+                    {
+                        // Two on one part have the same name (the brake cylinder's): told apart by what they open.
+                        FsmGameObject opens = machine.FsmVariables.FindFsmGameObject(CapOpens);
+                        string which = PlainPath(machine.transform, part) + "/" + (opens == null || opens.Value == null ? string.Empty : opens.Value.name);
+                        string carName = car == null ? "SATSUMA" : car.name;
+                        candidates.Add(new Door(machine, new FsmBool(), carName + "/" + part.name + ":" + which, null, CapOpenState, CapCloseState, ShortName(carName) + " " + part.name + " cap")
+                        {
+                            IsCap = true,
+                            Vehicle = car,
+                            Part = part,
+                        });
+                        added++;
+                        continue;
+                    }
+
+                    if (machine.FsmName != MachineName)
                     {
                         continue;
                     }
@@ -1007,6 +1105,12 @@ namespace SummerSync.Unity.World
             }
 
             return added;
+        }
+
+        private static bool IsCap(PlayMakerFSM machine)
+        {
+            return machine.FsmName == CapMachine && machine.FsmVariables.FindFsmGameObject(CapMesh) != null
+                && HasState(machine, CapOpenState) && HasState(machine, CapCloseState);
         }
 
         // The nearest of the parts' objects at or above that object, or null.
@@ -1058,7 +1162,18 @@ namespace SummerSync.Unity.World
             for (int i = 0; i < machines.Length; i++)
             {
                 PlayMakerFSM machine = machines[i];
-                if (machine.FsmName != MachineName || PartAbove(machine.transform, partObjects) != null)
+                if (PartAbove(machine.transform, partObjects) != null)
+                {
+                    continue;
+                }
+
+                if (IsCap(machine))
+                {
+                    candidates.Add(new Door(machine, new FsmBool(), PathOf(machine.transform) + ":cap", null, CapOpenState, CapCloseState, ShortName(rootName) + " fuel cap") { IsCap = true, Vehicle = root });
+                    continue;
+                }
+
+                if (machine.FsmName != MachineName)
                 {
                     continue;
                 }
@@ -1368,6 +1483,17 @@ namespace SummerSync.Unity.World
 
             /// <summary>For what keeps no boolean of its own: the states it is open in. Null otherwise.</summary>
             public string[] OpenStates { get; set; }
+
+            /// <summary>A screw cap: open while its look is gone, whatever its machine says.</summary>
+            public bool IsCap { get; set; }
+
+            /// <summary>For a cap, the object that shows it on.</summary>
+            public GameObject Look { get; set; }
+
+            /// <summary>For a cap, whether its machine was running the last time it was looked at, and when it is believed again; 0 for now.</summary>
+            public bool Awake { get; set; }
+
+            public double SettledAt { get; set; }
 
             public string OpenState { get; private set; }
 

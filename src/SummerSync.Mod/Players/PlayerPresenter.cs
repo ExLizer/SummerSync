@@ -36,6 +36,9 @@ namespace SummerSync.Unity.Players
         // How often, in frames, the pairs that must not collide are told so again while anybody pushes.
         private const int HandsEvery = 30;
 
+        // How often, in frames, a person who was not in this world is looked for again.
+        private const int StandInEvery = 300;
+
         private readonly Logger log;
         private readonly NetworkManager manager;
         private readonly Transform parent;
@@ -456,21 +459,52 @@ namespace SummerSync.Unity.Players
         private void Dress(PlayerAvatar avatar, RemotePlayer remote, bool echo)
         {
             int wanted = Looks == null ? -1 : echo ? Looks.Mine : Looks.LookOf(remote.Id);
-            if (wanted == avatar.Look)
+            if (wanted == avatar.Look && !(avatar.StandsIn && frame % StandInEvery == 0 && InWorld(wanted)))
             {
                 return;
             }
 
             Characters.Look look = Characters.At(wanted);
             CharacterModel person = look == null ? null : CharacterModel.Build(look, parent, "Player " + remote.Id + " as " + look.Name, -1, CharacterTuning.Settings);
-            avatar.SetModel(person, wanted);
+            Characters.Look shown = look;
+            for (int i = 0; person == null && look != null; i++)
+            {
+                shown = Characters.StandIn(look, i);
+                if (shown == null)
+                {
+                    break;
+                }
+
+                person = CharacterModel.Build(shown, parent, "Player " + remote.Id + " as " + shown.Name, -1, CharacterTuning.Settings);
+            }
+
+            avatar.SetModel(person, wanted, shown == null ? -1 : shown.Index);
             log.Info(
                 LogCategory.Player,
                 look == null
                     ? "Player " + remote.Id + " '" + remote.Name + "' looks like a capsule."
                     : person == null
-                        ? "Player " + remote.Id + " '" + remote.Name + "' chose " + look.Name + ", who is not in this world (" + look.Where + "): a capsule."
+                        ? "Player " + remote.Id + " '" + remote.Name + "' chose " + look.Name + ", who is not in this world (" + look.Where + "), and nobody else is either: a capsule."
+                        : shown != look
+                        ? "Player " + remote.Id + " '" + remote.Name + "' chose " + look.Name + ", who is not in this world now (" + look.Where + "): shown as " + shown.Name + " meanwhile."
                         : "Player " + remote.Id + " '" + remote.Name + "' looks like " + look.Name + ": " + person.Describe() + ".");
+        }
+
+        private static bool InWorld(int which)
+        {
+            string path;
+            Characters.Look look = Characters.At(which);
+            return look != null && Characters.Find(look, out path) != null;
+        }
+
+        /// <summary>That player has a flashlight on, that bright (0: none); <paramref name="like"/> is the game's own.</summary>
+        public void SetTorch(byte id, float intensity, Light like)
+        {
+            PlayerAvatar avatar;
+            if (avatars.TryGetValue(id, out avatar) && avatar.IsAlive)
+            {
+                avatar.SetTorch(intensity, like);
+            }
         }
 
         private void RemoveAvatarsOfPlayersWhoLeft(PlayerReplication players)

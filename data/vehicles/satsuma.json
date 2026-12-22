@@ -5,6 +5,18 @@
   "driveTriggerPath": "PlayerTrigger/DriveTrigger",
   "driveMachineName": "PlayerTrigger",
   "keyVariable": "PlayerKeySatsuma",
+  "cargo": {
+    "centre": [
+      0,
+      0.25,
+      -1.35
+    ],
+    "halfSize": [
+      0.62,
+      0.33,
+      0.48
+    ]
+  },
   "interior": {
     "centre": [
       0,

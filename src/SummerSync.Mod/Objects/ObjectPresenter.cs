@@ -60,6 +60,7 @@ namespace SummerSync.Unity.Objects
 
         // The other layers the hand picks things up on (dump of 2026-10-12, "PickUp": layers 19, 15 and 9).
         private const int ToolLayer = 15;
+        private const int WreckLayer = 21;
         private const int OtherPickLayer = 9;
 
         // What the game sends a thing to eat it up or throw it away (dump of 2026-10-12: the global transition of the
@@ -163,6 +164,12 @@ namespace SummerSync.Unity.Objects
         // game with the bridge on 2026-10-17 it was left on 0, untagged).
         private static readonly string[] TornLoose = { "machine" };
 
+        // The wrecks that are towed to the repair shop for money ("REPAIRSHOP/JunkCar1" to "JunkCar4", layer 21, untagged): no hand
+        // takes them, a rope does (RopeSync has the game of the towing vehicle hold them). Each game's own, the one a guest
+        // towed never moved in the host's game, and was back where it had been once the host's world was loaded again.
+        private const string WreckContainer = "REPAIRSHOP";
+        private const string WreckName = "JunkCar";
+
         // The tools the hand drags by a joint, on a layer of their own (in the game on 2026-10-15: the motor hoist and the
         // floor jack, layer 15, tag "TOOL"; the hand does not take them up nor put them on its layer).
         private const string ToolTag = "TOOL";
@@ -236,6 +243,9 @@ namespace SummerSync.Unity.Objects
         private Tracked lastInHand;
         private HashSet<string> carParts;
         private double frameNow;
+
+        // For how long a thing that hangs here may be loose in the game that has it (the news of both are on their way).
+        private const double UnhookSeconds = 1.5;
         private Vector3 nearPlayer;
         private bool drivesVehicle;
         private Vector3 nearVehicle;
@@ -600,7 +610,7 @@ namespace SummerSync.Unity.Objects
                 // Tags compared, not read: Unity makes a new text for each read, and this goes through every body in the world
                 // every three seconds. A name is read only for a body at the root that is not shared yet (a few).
                 bool tool = !inHand && !ofJob && go.layer == ToolLayer && go.CompareTag(ToolTag);
-                bool torn = !inHand && body.transform.parent == null && System.Array.IndexOf(TornLoose, go.name) >= 0;
+                bool torn = !inHand && ((body.transform.parent == null && System.Array.IndexOf(TornLoose, go.name) >= 0) || (go.layer == WreckLayer && IsWreck(body.transform)));
                 if (go.layer != PickableLayer && !inHand && !ofJob && !tool && !torn)
                 {
                     wrongLayer++;
@@ -830,10 +840,17 @@ namespace SummerSync.Unity.Objects
             return false;
         }
 
+        // Whether it is one of the wrecks that are towed to the repair shop.
+        private static bool IsWreck(Transform transform)
+        {
+            Transform parent = transform.parent;
+            return parent != null && parent.parent == null && parent.name == WreckContainer && transform.name.StartsWith(WreckName, System.StringComparison.Ordinal);
+        }
+
         private static bool IsLoose(Transform transform)
         {
             Transform parent = transform.parent;
-            if (parent == null || IsPlacedSpot(parent))
+            if (parent == null || IsPlacedSpot(parent) || IsWreck(transform))
             {
                 return true;
             }
@@ -924,6 +941,59 @@ namespace SummerSync.Unity.Objects
             return null;
         }
 
+        // The block hangs from the hoist in this game because it did in another's (or in the saved world this game loaded), and
+        // that game has it: it is taken off this hook too once that game no longer has it on its own. Asked for instead, it
+        // went back up in the air in every game, held there by a game whose player had nothing to do with it, and nobody could
+        // take it down (seen in a report). False when this game is the one to say.
+        private bool HangsAsAnother(Tracked item)
+        {
+            SharedBody shared = item.Shared;
+            if (!shared.HasId)
+            {
+                return item.HungAsAnother;
+            }
+
+            if (shared.Role == BodyRole.Simulate)
+            {
+                // Handed over to this game while it hangs here.
+                item.HungAsAnother = false;
+                return false;
+            }
+
+            if (shared.Held)
+            {
+                item.HungAsAnother = true;
+                item.LetGoSince = double.NaN;
+                return true;
+            }
+
+            if (!item.HungAsAnother)
+            {
+                return false;
+            }
+
+            if (double.IsNaN(item.LetGoSince))
+            {
+                item.LetGoSince = frameNow;
+            }
+            else if (frameNow - item.LetGoSince > UnhookSeconds)
+            {
+                // The hoist's machine sees the joint gone and lets go of it, the game's way.
+                Joint[] joints = item.Body.GetComponents<Joint>();
+                for (int i = 0; i < joints.Length; i++)
+                {
+                    UnityEngine.Object.Destroy(joints[i]);
+                }
+
+                item.LetGoSince = double.NaN;
+                log.Info(
+                    LogCategory.Authority,
+                    "'" + shared.Name + "' (object " + shared.Id + ") hangs from '" + item.HungFrom.Shared.Name + "' only in this game; player " + shared.Owner + "'s has it loose: taken off the hook here.");
+            }
+
+            return true;
+        }
+
         // Whether the game has switched the thing off under the local player: the hand does that with what it
         // holds while the player uses it as a tool.
         private bool IsPutAway(Tracked item)
@@ -976,9 +1046,18 @@ namespace SummerSync.Unity.Objects
                         ? "'" + item.Shared.Name + "' hangs from '" + hanger.Shared.Name + "' in this game: shared as held here while it does."
                         : "'" + item.Shared.Name + "' no longer hangs from '" + item.HungFrom.Shared.Name + "' in this game.");
                 item.HungFrom = hanger;
-                current.SetHung(item.Shared, hanger != null);
+
+                // Hanging as a client's world loaded, not hung by anyone since: how it is, is the host's to say.
+                item.HungAsAnother = hanger != null && !item.Looked && manager.Session != null && manager.Session.LocalPlayerId != Protocol.HostPlayerId;
+                item.LetGoSince = double.NaN;
+                if (!item.HungAsAnother)
+                {
+                    current.SetHung(item.Shared, hanger != null);
+                }
             }
-            else if (hanger != null)
+
+            item.Looked = true;
+            if (hanger != null && !HangsAsAnother(item))
             {
                 current.SetHung(item.Shared, true);
             }
@@ -2019,6 +2098,15 @@ namespace SummerSync.Unity.Objects
 
             /// <summary>The loose thing this one hangs from in this game (the hoist, for the engine block), or null.</summary>
             public Tracked HungFrom { get; set; }
+
+            /// <summary>It hangs here because another game has it so (or the world loaded so): theirs to say when it no longer does.</summary>
+            public bool HungAsAnother { get; set; }
+
+            /// <summary>Since when the game that has it no longer holds it while it hangs here; NaN while it does.</summary>
+            public double LetGoSince = double.NaN;
+
+            /// <summary>Its first look since it is shared is over.</summary>
+            public bool Looked { get; set; }
 
             /// <summary>
             /// The parent it had when last asked whether that builds it into something, and the answer: asked in every

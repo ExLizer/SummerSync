@@ -862,7 +862,7 @@ namespace SummerSync.Unity.Vehicles
 
         /// <summary>
         /// The shared vehicle that a thing at that point of the world is on board of, if any: in its interior,
-        /// or a little to the side of it.
+        /// or a little to the side of it, or in its trunk.
         /// </summary>
         public bool TryGetCarrier(Vector3 position, out ushort vehicleId, out Transform root)
         {
@@ -874,13 +874,16 @@ namespace SummerSync.Unity.Vehicles
                     continue;
                 }
 
-                if (!vehicle.Definition.HasInterior)
+                if (!vehicle.Definition.HasInterior && !vehicle.Definition.HasCargo)
                 {
                     continue;
                 }
 
+                // The trunk too. Left out, what lay in it was sent by its place in the world, and the others saw it trail
+                // metres behind a moving car, through its body, or fall out of it.
                 Vector3 local = vehicle.Root.InverseTransformPoint(position);
-                if (vehicle.Definition.Interior.Contains(local.x, local.y, local.z, CargoMargin, 0f))
+                if ((vehicle.Definition.HasInterior && vehicle.Definition.Interior.Contains(local.x, local.y, local.z, CargoMargin, 0f))
+                    || (vehicle.Definition.HasCargo && vehicle.Definition.Cargo.Contains(local.x, local.y, local.z, 0f)))
                 {
                     vehicleId = vehicle.Shared.Id;
                     root = vehicle.Root;

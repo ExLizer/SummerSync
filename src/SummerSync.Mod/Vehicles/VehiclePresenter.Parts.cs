@@ -221,6 +221,12 @@ namespace SummerSync.Unity.Vehicles
             /// </summary>
             public int PutPartsBackNow(StringBuilder said)
             {
+                return PutPartsBackNow(said, PartAstray);
+            }
+
+            /// <summary>The same for the parts farther than <paramref name="astray"/> metres from their places.</summary>
+            public int PutPartsBackNow(StringBuilder said, float astray)
+            {
                 int put = 0;
                 for (int i = 0; i < parts.Length && i < partOwnJoints.Length; i++)
                 {
@@ -245,7 +251,7 @@ namespace SummerSync.Unity.Vehicles
                     {
                         Vector3 home = Root.TransformPoint(partHome[i]);
                         off = (home - at.position).magnitude;
-                        if (!(off <= PartAstray))
+                        if (!(off <= astray))
                         {
                             at.position = home;
                             at.rotation = Root.rotation * partHomeTurn[i];
@@ -255,14 +261,14 @@ namespace SummerSync.Unity.Vehicles
                     {
                         Vector3 gap = Body.transform.TransformPoint(joint.connectedAnchor) - at.TransformPoint(joint.anchor);
                         off = gap.magnitude;
-                        if (!(off <= PartAstray))
+                        if (!(off <= astray))
                         {
                             // A broken pose (not a number) is not moved by a gap: it goes where it was on the vehicle.
                             at.position = IsNumber(gap) ? at.position + gap : Root.TransformPoint(partHome[i]);
                         }
                     }
 
-                    if (off <= PartAstray)
+                    if (off <= astray)
                     {
                         continue;
                     }

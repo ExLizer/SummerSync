@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using SummerSync.Core.Net;
+using SummerSync.Core.Logging;
 using SummerSync.Core.Optimize;
 using SummerSync.Unity.Vehicles;
 using UnityEngine;
@@ -238,6 +239,15 @@ namespace SummerSync.Unity.World
 
                 at = bounds.center;
                 radius = bounds.extents.magnitude;
+            }
+
+            // A place or a size that is no number (a broken mesh, seen with other mods) says nothing of who is near: that
+            // part stays awake. Taken as a distance, it stopped the whole optimizer.
+            float sum = at.x + at.y + at.z + radius;
+            if (float.IsNaN(sum) || float.IsInfinity(sum))
+            {
+                log.Info(LogCategory.General, "Optimizer: '" + name + "' has no size or place that is a number in this game: it is left awake.");
+                return;
             }
 
             Sleeper sleeper = Add(Kind.Scenery, name, part, NeedReach.Around(SceneryAsleepFar), PauseWaiting);

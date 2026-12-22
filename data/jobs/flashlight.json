@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "flashlight",
+  "root": "ITEMS",
+  "path": "flashlight(itemx)",
+  "values": [
+    { "path": "Open", "fsm": "Knob", "variable": "On", "kind": "said" },
+    { "path": "FlashLight", "fsm": "Charge", "variable": "Charge", "kind": "said", "scale": 100 },
+    { "path": "ChangeBatteries/Insert", "fsm": "Assembly", "variable": "Batteries", "kind": "said" }
+  ],
+  "relay": [
+    { "path": "Open", "fsm": "Knob", "states": ["On", "Off"] }
+  ],
+  "actives": [
+    { "path": "ChangeBatteries/Batteries/1", "said": true },
+    { "path": "ChangeBatteries/Batteries/2", "said": true },
+    { "path": "ChangeBatteries/Batteries/3", "said": true },
+    { "path": "ChangeBatteries/Batteries/4", "said": true },
+    { "path": "ChangeBatteries/Remove", "said": true }
+  ]
+}

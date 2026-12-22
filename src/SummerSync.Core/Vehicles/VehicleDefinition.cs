@@ -529,6 +529,15 @@ namespace SummerSync.Core.Vehicles
         /// </summary>
         public VehicleBox Interior { get; private set; }
 
+        /// <summary>Whether it has a place only for things (<see cref="Cargo"/>).</summary>
+        public bool HasCargo { get; private set; }
+
+        /// <summary>
+        /// A place where things travel and nobody rides: the trunk of a car. What lies there is on board, as what lies in
+        /// <see cref="Interior"/> is, but a player there does not ride the vehicle.
+        /// </summary>
+        public VehicleBox Cargo { get; private set; }
+
         /// <summary>
         /// How far out of <see cref="Interior"/> a rider has to be before they count as having got off. Without
         /// it, someone standing in the doorway would get on and off on every frame.
@@ -733,24 +742,15 @@ namespace SummerSync.Core.Vehicles
             object interior;
             if (file.TryGetValue("interior", out interior) && interior != null)
             {
-                Dictionary<string, object> box = JsonReader.Object(interior, what + "'s \"interior\"");
-                double[] centre = JsonReader.Numbers(box, "centre", 3, what + "'s interior");
-                double[] half = JsonReader.Numbers(box, "halfSize", 3, what + "'s interior");
-                if (half[0] <= 0 || half[1] <= 0 || half[2] <= 0)
-                {
-                    throw new FormatException(what + "'s interior has no size.");
-                }
-
                 definition.HasInterior = true;
-                definition.Interior = new VehicleBox
-                {
-                    X = (float)centre[0],
-                    Y = (float)centre[1],
-                    Z = (float)centre[2],
-                    HalfX = (float)half[0],
-                    HalfY = (float)half[1],
-                    HalfZ = (float)half[2],
-                };
+                definition.Interior = ParseBox(interior, "interior", what);
+            }
+
+            object cargo;
+            if (file.TryGetValue("cargo", out cargo) && cargo != null)
+            {
+                definition.HasCargo = true;
+                definition.Cargo = ParseBox(cargo, "cargo", what);
             }
 
             object lights;
@@ -833,6 +833,27 @@ namespace SummerSync.Core.Vehicles
             }
 
             return definition;
+        }
+
+        private static VehicleBox ParseBox(object value, string name, string what)
+        {
+            Dictionary<string, object> box = JsonReader.Object(value, what + "'s \"" + name + "\"");
+            double[] centre = JsonReader.Numbers(box, "centre", 3, what + "'s " + name);
+            double[] half = JsonReader.Numbers(box, "halfSize", 3, what + "'s " + name);
+            if (half[0] <= 0 || half[1] <= 0 || half[2] <= 0)
+            {
+                throw new FormatException(what + "'s " + name + " has no size.");
+            }
+
+            return new VehicleBox
+            {
+                X = (float)centre[0],
+                Y = (float)centre[1],
+                Z = (float)centre[2],
+                HalfX = (float)half[0],
+                HalfY = (float)half[1],
+                HalfZ = (float)half[2],
+            };
         }
 
         private static void ParseCrash(Dictionary<string, object> file, string vehicle, VehicleDefinition definition)

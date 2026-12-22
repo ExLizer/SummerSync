@@ -195,6 +195,7 @@ namespace SummerSync.Unity.Players
 
             // Each name as the tags over heads in the game: white and shadowed, the host's with its chip over it.
             UiText host = Ui.Ui.Of(Texts.Pick("Host", "Anfitrión"));
+            bool told = false;
             for (int i = 0; i < shown.Count; i++)
             {
                 Vector3 top = shown[i].Figure != null ? shown[i].Figure.Top : shown[i].Root.position + (Vector3.up * PersonHeight * shown[i].Root.localScale.y);
@@ -206,6 +207,14 @@ namespace SummerSync.Unity.Players
 
                 var point = new Vector2(screen.x, Screen.height - screen.y - Ui.Ui.U(6f));
                 Ui.Ui.Tag(KeptClear(point, shown[i].NameText), shown[i].NameText, shown[i].IsHost ? host : null, UiColors.Maroon, TagSize);
+                if (shown[i].Figure == null && Characters.At(shown[i].Look) != null && !told)
+                {
+                    // Only names in the air: the game's people are kept from the first world on, and there is none yet.
+                    told = true;
+                    UiText why = Ui.Ui.Of(Texts.Pick("The characters show up here once you have entered a world", "Los personajes se ven acá después de entrar una vez a un mundo"));
+                    Vector2 middle = view.WorldToScreenPoint(shown[0].Root.position);
+                    Ui.Ui.Tag(KeptClear(new Vector2(middle.x, Screen.height - middle.y), why), why, null, UiColors.Maroon, TagSize * 0.8f);
+                }
             }
         }
 
@@ -408,6 +417,21 @@ namespace SummerSync.Unity.Players
                 lampAt += feet + (toCamera.normalized * 2f * size) + (Vector3.up * 1.8f * size);
                 var entry = new Shown { Player = player.Id, Look = look, Name = player.Name, Root = slot.transform, NameText = new UiText(player.Name), IsHost = player.IsHost };
                 CachedLook kept = cache == null ? null : cache.Find(look);
+                int figure = look;
+                Characters.Look wanted = Characters.At(look);
+                for (int s = 0; kept == null && cache != null && wanted != null; s++)
+                {
+                    // Not kept here (that person was in no world this game has been in): another in their place.
+                    Characters.Look other = Characters.StandIn(wanted, s);
+                    if (other == null)
+                    {
+                        break;
+                    }
+
+                    figure = other.Index;
+                    kept = cache.Find(figure);
+                }
+
                 if (kept != null)
                 {
                     entry.Figure = MenuFigure.Make(cache, kept, slot.transform, fallback, textures, now);
@@ -416,7 +440,7 @@ namespace SummerSync.Unity.Players
                 SetLayer(slot.transform);
                 if (entry.Figure != null)
                 {
-                    entry.Dressed = Dressed.On(entry.Figure.Root, look);
+                    entry.Dressed = Dressed.On(entry.Figure.Root, figure);
                 }
 
                 shown.Add(entry);

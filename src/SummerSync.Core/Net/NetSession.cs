@@ -456,6 +456,13 @@ namespace SummerSync.Core.Net
             ulong peer;
             while (Role != SessionRole.None && transport.Receive(receiveBuffer, out count, out peer))
             {
+                // A size no buffer holds is the transport's mistake, not a reason to end the session.
+                if (count < 0 || count > receiveBuffer.Length)
+                {
+                    MalformedDatagrams++;
+                    continue;
+                }
+
                 try
                 {
                     HandleDatagram(peer, count);

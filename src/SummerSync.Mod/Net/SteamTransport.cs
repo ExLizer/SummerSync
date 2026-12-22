@@ -21,6 +21,7 @@ namespace SummerSync.Unity.Net
 
         private const int Channel = 0;
         private const int MaxDeferredRequests = 16;
+        private const int NonsenseLogged = 5;
         private const int MaxLeftovers = 10000;
         private const double SilenceReportSeconds = 2.0;
         private const double SilenceReportsEndAfter = 60.0;
@@ -67,6 +68,9 @@ namespace SummerSync.Unity.Net
 
         /// <summary>Sends Steam refused outright. Seeing this grow means the P2P session is not usable.</summary>
         public long SendFailures { get; private set; }
+
+        /// <summary>Datagrams Steam gave that cannot be datagrams, dropped.</summary>
+        public long Nonsense { get; private set; }
 
         public void Send(ulong peer, byte[] data, int count)
         {
@@ -222,6 +226,22 @@ namespace SummerSync.Unity.Net
             CSteamID remote;
             if (!SteamNetworking.ReadP2PPacket(target, (uint)target.Length, out read, out remote, Channel))
             {
+                return false;
+            }
+
+            // Steam said it read more than it was given room for, twice in one player's game, from a sender that is no account:
+            // nothing of that is a datagram. Nothing more is read in this frame, in case Steam goes on saying so.
+            if (read > target.Length || !remote.BIndividualAccount())
+            {
+                Nonsense++;
+                if (Nonsense <= NonsenseLogged)
+                {
+                    log.Warning(
+                        LogCategory.Net,
+                        "Steam gave a datagram that cannot be one (" + read + " bytes from " + remote.m_SteamID + ", " + size + " announced): dropped, " + Nonsense
+                        + " so far" + (Nonsense == NonsenseLogged ? " (no more of these lines)." : "."));
+                }
+
                 return false;
             }
 

@@ -15,6 +15,9 @@ namespace SummerSync.Unity.Players
     internal sealed class PlayerAvatar
     {
         private const float Radius = 0.25f;
+
+        // Out of the figure's own head, so that it does not shade its light.
+        private const float TorchAhead = 0.35f;
         private const float AboveEyes = 0.12f;
         private const float LabelAboveHead = 0.25f;
 
@@ -47,6 +50,8 @@ namespace SummerSync.Unity.Players
         private string labelText;
         private CharacterModel model;
         private int look = int.MinValue;
+        private int person = -1;
+        private Light torch;
         private AudioSource voice;
         private Dressed dressed;
         private string shirtProblem;
@@ -177,6 +182,52 @@ namespace SummerSync.Unity.Players
             get { return model != null && model.IsAlive ? model.DriverReport : null; }
         }
 
+        /// <summary>Another person stands in for the one the player chose, who is not in this world (or not yet).</summary>
+        public bool StandsIn
+        {
+            get { return model != null && person != look; }
+        }
+
+        /// <summary>
+        /// The flashlight the player has on, as bright as in their game (0: none), copied from <paramref name="like"/>, the game's
+        /// own. It shines from their eyes to where they look, as theirs does.
+        /// </summary>
+        public void SetTorch(float intensity, Light like)
+        {
+            if (intensity <= 0f || like == null)
+            {
+                if (torch != null && torch.enabled)
+                {
+                    torch.enabled = false;
+                }
+
+                return;
+            }
+
+            if (torch == null)
+            {
+                var made = new GameObject("Torch");
+                made.transform.parent = head;
+                made.transform.localPosition = new Vector3(0f, 0f, TorchAhead);
+                made.transform.localRotation = Quaternion.identity;
+                torch = made.AddComponent<Light>();
+                torch.type = like.type;
+                torch.range = like.range;
+                torch.spotAngle = like.spotAngle;
+                torch.color = like.color;
+                torch.cookie = like.cookie;
+                torch.cookieSize = like.cookieSize;
+                torch.renderMode = like.renderMode;
+                torch.cullingMask = like.cullingMask;
+                torch.shadows = like.shadows;
+                torch.shadowStrength = like.shadowStrength;
+                torch.shadowBias = like.shadowBias;
+            }
+
+            torch.intensity = intensity;
+            torch.enabled = true;
+        }
+
         /// <summary>Which of <see cref="Characters.All"/> it looks like; -1 a capsule; int.MinValue not yet decided.</summary>
         public int Look
         {
@@ -184,7 +235,8 @@ namespace SummerSync.Unity.Players
         }
 
         /// <summary>Looks like <paramref name="person"/> from now on, or like a capsule if it is null.</summary>
-        public void SetModel(CharacterModel person, int which)
+        /// <param name="as">Whose figure it is, when that look is not in this world and another stands in for it.</param>
+        public void SetModel(CharacterModel figure, int which, int @as)
         {
             Undress();
             if (model != null)
@@ -192,8 +244,9 @@ namespace SummerSync.Unity.Players
                 model.Destroy();
             }
 
-            model = person;
+            model = figure;
             look = which;
+            person = @as;
             bool capsule = model == null;
             body.gameObject.SetActive(capsule);
             Renderer[] visor = head.GetComponentsInChildren<Renderer>(true);
@@ -217,7 +270,7 @@ namespace SummerSync.Unity.Players
 
             if (dressed == null)
             {
-                dressed = Dressed.On(model.Root, look);
+                dressed = Dressed.On(model.Root, person);
             }
 
             string problem = dressed == null ? null : dressed.Apply(outfit, shirt);

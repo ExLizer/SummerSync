@@ -47,8 +47,8 @@ namespace SummerSync.Unity.Players
         // Taking a battery out of the radio (decoded level of 2026-10-18, "ITEMS/radio(itemx)/ChangeBatteries/Remove :: Knob",
         // "State 2"): a "CreateObject" of the spent one ("disposed battery") where the batteries come out, kept in no variable.
         // Given a place to keep it, it is noticed as the rest; the others make it with its machines on. How many batteries the
-        // radio holds travels with the radio (data/jobs/radio.json).
-        private static readonly string[] SpentBatteryMakers = { "ITEMS/radio(itemx)/ChangeBatteries/Remove" };
+        // radio holds travels with the radio (data/jobs/radio.json); the flashlight is made the same way (data/jobs/flashlight.json).
+        private static readonly string[] SpentBatteryMakers = { "ITEMS/radio(itemx)/ChangeBatteries/Remove", "ITEMS/flashlight(itemx)/ChangeBatteries/Remove" };
         private const string SpentBatteryMachine = "Knob";
         private const double SearchInterval = 2.0;
 
